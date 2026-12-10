@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -161,6 +162,9 @@ func TestGetVerifiedDescendantsRequiresIdentity(t *testing.T) {
 }
 
 func TestGetVerifiedDescendantsReturnsScannerVerified(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no descendant scan: the job object owns the tree (scanDescendantPIDs in pidtracker_windows.go returns nil)")
+	}
 	tmpDir := t.TempDir()
 	tracker := NewFilePIDTracker(FilePIDTrackerConfig{
 		Path: filepath.Join(tmpDir, "pids.json"),
