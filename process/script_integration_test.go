@@ -117,7 +117,8 @@ func TestScriptEntryUpdatedOnNormalExit(t *testing.T) {
 	proc, err := pm.StartCommand(ctx, ProcessConfig{
 		ID:          entry.ProcessID,
 		ProjectPath: "/tmp",
-		Command:     "true",
+		Command:     exitCommand(0)[0],
+		Args:        exitCommand(0)[1:],
 		BufferSize:  1024,
 	})
 	if err != nil {
@@ -152,7 +153,8 @@ func TestScriptEntryUpdatedOnFailedExit(t *testing.T) {
 	proc, err := pm.StartCommand(ctx, ProcessConfig{
 		ID:          entry.ProcessID,
 		ProjectPath: "/tmp",
-		Command:     "false",
+		Command:     exitCommand(1)[0],
+		Args:        exitCommand(1)[1:],
 		BufferSize:  1024,
 	})
 	if err != nil {
@@ -193,8 +195,8 @@ func TestOutputCallbackFeedsScriptEntry(t *testing.T) {
 	proc, err := pm.StartCommand(ctx, ProcessConfig{
 		ID:          entry.ProcessID,
 		ProjectPath: "/tmp",
-		Command:     "sh",
-		Args:        []string{"-c", "echo line1; echo line2; echo line3"},
+		Command:     echoLinesCommand(3)[0],
+		Args:        echoLinesCommand(3)[1:],
 		BufferSize:  1024,
 		OutputCallback: func(processID string, line string) {
 			entry.AppendOutput(line)
@@ -239,8 +241,8 @@ func TestOutputCallbackConcurrency(t *testing.T) {
 	proc, err := pm.StartCommand(ctx, ProcessConfig{
 		ID:          "concurrent-output",
 		ProjectPath: "/tmp",
-		Command:     "sh",
-		Args:        []string{"-c", "for i in $(seq 1 50); do echo line$i; done"},
+		Command:     echoLinesCommand(50)[0],
+		Args:        echoLinesCommand(50)[1:],
 		BufferSize:  4096,
 		OutputCallback: func(processID string, line string) {
 			mu.Lock()
