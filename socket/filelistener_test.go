@@ -88,7 +88,7 @@ func TestFileListener_ErrorPathClosesFdExactlyOnce(t *testing.T) {
 
 // The success path still yields a working listener whose Close actually stops it.
 func TestFileListener_SuccessPathListenerClosesCleanly(t *testing.T) {
-	dir := t.TempDir()
+	dir := shortSocketDir(t)
 	path := filepath.Join(dir, "s.sock")
 
 	ln, err := listenUnix(path)

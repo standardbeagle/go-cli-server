@@ -180,7 +180,7 @@ func TestNewManager(t *testing.T) {
 
 // TestListenAndClose tests the full lifecycle of socket creation and cleanup.
 func TestListenAndClose(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "test.sock")
 
 	m := NewManager(Config{
@@ -241,7 +241,7 @@ func TestListenAndClose(t *testing.T) {
 
 // TestListenDuplicateFails verifies that attempting to listen twice fails.
 func TestListenDuplicateFails(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "dup.sock")
 
 	m1 := NewManager(Config{Path: sockPath})
@@ -274,7 +274,7 @@ func TestListenDuplicateFails(t *testing.T) {
 
 // TestConnect tests connection to an existing socket.
 func TestConnect(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "connect.sock")
 
 	// Connect to non-existent socket should fail
@@ -323,7 +323,7 @@ func TestConnectEmptyPath(t *testing.T) {
 
 // TestIsRunning tests daemon detection.
 func TestIsRunning(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "running.sock")
 
 	// Should not be running initially
@@ -373,7 +373,7 @@ func TestIsRunningEmptyPath(t *testing.T) {
 
 // TestCloseIdempotent verifies that Close() can be called multiple times.
 func TestCloseIdempotent(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "idempotent.sock")
 
 	m := NewManager(Config{Path: sockPath})
@@ -396,7 +396,7 @@ func TestCloseIdempotent(t *testing.T) {
 
 // TestCleanupStaleSocket tests stale socket removal.
 func TestCleanupStaleSocket(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "stale.sock")
 
 	// Create a socket and close it without cleanup
@@ -435,7 +435,7 @@ func TestCleanupStaleSocket(t *testing.T) {
 
 // TestCleanupNonSocketFails verifies that Listen fails if path is not a socket.
 func TestCleanupNonSocketFails(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "not-a-socket")
 
 	// Create a regular file at the socket path
@@ -505,7 +505,7 @@ func TestIsClosedError(t *testing.T) {
 
 // TestProcessMatcher verifies custom process matcher is used.
 func TestProcessMatcher(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "matcher.sock")
 	pidFile := sockPath + ".pid"
 
@@ -539,7 +539,7 @@ func TestProcessMatcher(t *testing.T) {
 }
 
 func TestCheckExistingPreservesPIDFileWhenSocketLiveButMatcherRejects(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "live-mismatch.sock")
 	pidFile := sockPath + ".pid"
 
@@ -582,7 +582,7 @@ func TestCheckExistingPreservesPIDFileWhenSocketLiveButMatcherRejects(t *testing
 
 // TestConcurrentConnections tests handling of multiple concurrent connections.
 func TestConcurrentConnections(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "concurrent.sock")
 
 	m := NewManager(Config{Path: sockPath})
@@ -643,7 +643,7 @@ func TestConcurrentConnections(t *testing.T) {
 
 // TestListenCreatesDirectory verifies that Listen creates the socket directory.
 func TestListenCreatesDirectory(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	nestedPath := filepath.Join(tmpDir, "nested", "dir", "test.sock")
 
 	m := NewManager(Config{Path: nestedPath})
@@ -667,7 +667,7 @@ func TestListenCreatesDirectory(t *testing.T) {
 
 // TestCheckExistingWithInvalidPID verifies handling of invalid PID in file.
 func TestCheckExistingWithInvalidPID(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "invalid-pid.sock")
 	pidFile := sockPath + ".pid"
 
@@ -699,7 +699,7 @@ func TestCheckExistingWithInvalidPID(t *testing.T) {
 
 // TestCheckExistingWithDeadProcess verifies cleanup when PID belongs to dead process.
 func TestCheckExistingWithDeadProcess(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "dead-pid.sock")
 	pidFile := sockPath + ".pid"
 
@@ -721,7 +721,7 @@ func TestCheckExistingWithDeadProcess(t *testing.T) {
 
 // TestCleanupZombieDaemonsNoOp tests that cleanup returns 0 when no zombies exist.
 func TestCleanupZombieDaemonsNoOp(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "no-zombie.sock")
 
 	// No zombies should be cleaned
@@ -735,7 +735,7 @@ func TestCleanupZombieDaemonsNoOp(t *testing.T) {
 }
 
 func TestCleanupZombieDaemonsNoPIDNoMatcherNoScan(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "no-pid.sock")
 
 	cleaned := CleanupZombieDaemons(sockPath, nil)
@@ -746,7 +746,7 @@ func TestCleanupZombieDaemonsNoPIDNoMatcherNoScan(t *testing.T) {
 
 // TestManagerWithProcessMatcherNil verifies default isDaemonProcess is used.
 func TestManagerWithProcessMatcherNil(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "no-matcher.sock")
 
 	m := NewManager(Config{
@@ -770,7 +770,7 @@ func TestManagerWithProcessMatcherNil(t *testing.T) {
 
 // TestSocketPermissions verifies socket permissions are set correctly.
 func TestSocketPermissions(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "perms.sock")
 
 	m := NewManager(Config{
@@ -846,7 +846,7 @@ func TestErrorTypes(t *testing.T) {
 
 // TestConnectionRefusedDetection tests the isConnectionRefused helper.
 func TestConnectionRefusedDetection(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "refused.sock")
 
 	// Create a socket file that looks like a socket but isn't listening
@@ -874,7 +874,7 @@ func TestCheckExistingKillsUnresponsiveDaemon(t *testing.T) {
 		t.Skip("Test skipped when running as root - can kill any process")
 	}
 
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "unresponsive.sock")
 	pidFile := sockPath + ".pid"
 
@@ -906,7 +906,7 @@ func TestCheckExistingKillsUnresponsiveDaemon(t *testing.T) {
 
 // BenchmarkConnect measures connection establishment overhead.
 func BenchmarkConnect(b *testing.B) {
-	tmpDir := b.TempDir()
+	tmpDir := shortSocketDir(b)
 	sockPath := filepath.Join(tmpDir, "bench.sock")
 
 	m := NewManager(Config{Path: sockPath})
@@ -939,7 +939,7 @@ func BenchmarkConnect(b *testing.B) {
 
 // BenchmarkIsRunning measures daemon detection overhead.
 func BenchmarkIsRunning(b *testing.B) {
-	tmpDir := b.TempDir()
+	tmpDir := shortSocketDir(b)
 	sockPath := filepath.Join(tmpDir, "bench-running.sock")
 
 	m := NewManager(Config{Path: sockPath})
@@ -1029,5 +1029,38 @@ func TestSyscallErrors(t *testing.T) {
 	}
 	if isNoSuchFile(errors.New("some error")) {
 		t.Error("isNoSuchFile should return false for non-syscall errors")
+	}
+}
+
+// shortSocketDir is a fresh 0700 directory for a test's Unix socket, directly
+// under /tmp. t.TempDir() nests under $TMPDIR and a directory named after the
+// test, and a socket path must fit sockaddr_un (108 bytes on Linux, 104 on
+// macOS): under fleet-run's TMPDIR (/tmp/fr.XXXXXX/t) the 65-character name
+// of TestCheckExistingPreservesPIDFileWhenSocketLiveButMatcherRejects pushed
+// its socket to 115 bytes and bind failed with EINVAL on every run.
+func shortSocketDir(t testing.TB) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "gcs-sock-")
+	if err != nil {
+		t.Fatalf("MkdirTemp: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
+}
+
+// TestListenNamesAnOverlongPath pins the message for a socket path that does
+// not fit sockaddr_un: it names the path and its length instead of the bare
+// "bind: invalid argument" that made a long TMPDIR look like a flaky test.
+func TestListenNamesAnOverlongPath(t *testing.T) {
+	dir := shortSocketDir(t)
+	path := filepath.Join(dir, strings.Repeat("s", maxSocketPathLen)+".sock")
+
+	ln, err := NewManager(Config{Path: path}).Listen()
+	if ln != nil {
+		ln.Close()
+		t.Fatal("Listen succeeded on a path longer than sockaddr_un holds")
+	}
+	if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("is %d bytes", len(path))) {
+		t.Fatalf("Listen error = %v, want it to name the path length %d", err, len(path))
 	}
 }
