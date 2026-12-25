@@ -1,0 +1,52 @@
+// UNPROTECTED VARIANT of ../orphan-pid-reuse.kdl: the sweep as it was on Windows and macOS, killing
+// whatever has the pid. Must break `strangers-live`: exits, reused, kill.
+model "unprotected-orphan-pid-reuse"
+fixture "crashed-daemon"
+
+actor "system" role="system"
+
+machine "Pid" {
+    state "Orphan" initial=#true terminal=#true observe="P is the process the crashed daemon started"
+    state "Free" terminal=#true observe="no process has P"
+    state "Stranger" terminal=#true observe="P is an unrelated process"
+    state "StrangerKilled" terminal=#true observe="the sweep killed an unrelated process"
+    instance "p"
+    action "exits" environment=#true description="the orphan ends by itself" {
+        move from="Orphan" to="Free"
+        roles "system"
+    }
+    action "reused" environment=#true description="the system gives P to an unrelated process" {
+        move from="Free" to="Stranger"
+        roles "system"
+    }
+}
+
+machine "Entry" {
+    state "Known" initial=#true terminal=#true observe="the entry holds the process's identity"
+    state "Unknown" terminal=#true observe="the entry holds none: an older file, or it could not be read"
+    instance "entry"
+    action "unreadable" environment=#true description="the identity was not captured" {
+        move from="Known" to="Unknown"
+        roles "system"
+    }
+}
+
+machine "Sweep" {
+    state "Waiting" initial=#true observe="the next daemon has not swept yet"
+    state "Done" terminal=#true observe="CleanupOrphans returned"
+    instance "sweep"
+    action "kill" environment=#true description="P is alive" {
+        move from="Waiting" to="Done"
+        roles "system"
+        requires "p in (Orphan, Stranger)" bound=#true
+        effect instance="p" from="Orphan" to="Free"
+        effect instance="p" from="Stranger" to="StrangerKilled"
+    }
+    action "spare" environment=#true description="P is not alive" {
+        move from="Waiting" to="Done"
+        roles "system"
+        requires "p is Free" bound=#true
+    }
+}
+
+invariant "strangers-live" "count(Pid, StrangerKilled) == 0"
