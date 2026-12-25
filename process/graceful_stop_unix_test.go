@@ -81,8 +81,9 @@ func finishCleanUp(t *testing.T, proc *ManagedProcess, release string) {
 	case <-time.After(20 * time.Second):
 		t.Fatal("the program did not end")
 	}
-	if printed(proc, "cleaned") != 1 {
-		t.Error("the stop ended the program's clean-up command")
+	// A shell that is asked twice cleans up again: the second one may finish.
+	if started, finished := printed(proc, "cleaning"), printed(proc, "cleaned"); started != 1 || finished != 1 {
+		t.Errorf("the clean-up command started %d times and finished %d times, want once each", started, finished)
 	}
 }
 
