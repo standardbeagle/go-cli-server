@@ -254,9 +254,7 @@ func (pt *FilePIDTracker) CleanupOrphans(currentDaemonPID int) (killedCount int,
 	// unrelated process the kernel has since recycled the PID into.
 	for _, proc := range tracking.Processes {
 		// Only act when the tracked parent is verifiably still OUR process (alive
-		// AND identity match). Stored descendant PIDs carry no identity token, so
-		// chasing them after the parent is gone would SIGKILL whatever unrelated
-		// process the kernel has since recycled those hours-old PIDs into.
+		// AND identity match). Descendants whose parent is gone are left alone.
 		if !isProcessAlive(proc.PID) || !isSameProcess(proc.PID, proc.Identity) {
 			continue
 		}

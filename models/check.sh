@@ -12,8 +12,8 @@ for model in "$here"/*.kdl; do
     statewalk $step "$model" --out "$out/$name-$step"
     echo "PASS $step $name"
     rc=0
-    statewalk $step "$here/unprotected/$name.kdl" --out "$out/unprotected-$name-$step" >"$out/unprotected-$name-$step.txt" 2>&1 || rc=$?
-    if [ $rc -ne 1 ] || ! grep -qi 'invariant' "$out/unprotected-$name-$step.txt"; then
+    statewalk $step "$here/unprotected/$name.kdl" --out "$out/unprotected-$name-$step" --json >"$out/unprotected-$name-$step.txt" 2>&1 || rc=$?
+    if [ $rc -ne 1 ] || ! grep -rqE '"kind": *"invariant"|Invariant .* is violated' "$out/unprotected-$name-$step" "$out/unprotected-$name-$step.txt"; then
       cat "$out/unprotected-$name-$step.txt"
       echo "FAIL $step unprotected/$name: exit $rc, expected a broken invariant"
       exit 1
