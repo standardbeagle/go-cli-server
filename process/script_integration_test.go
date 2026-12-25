@@ -2,6 +2,7 @@ package process
 
 import (
 	"context"
+	"os"
 	"sync"
 	"testing"
 	"time"
@@ -39,7 +40,7 @@ func TestNilRegistryNoPanic(t *testing.T) {
 
 	proc, err := pm.StartCommand(ctx, ProcessConfig{
 		ID:          "nil-reg-test",
-		ProjectPath: "/tmp",
+		ProjectPath: os.TempDir(),
 		Command:     "echo",
 		Args:        []string{"hello"},
 		BufferSize:  1024,
@@ -75,7 +76,7 @@ func TestScriptEntryUpdatedOnStart(t *testing.T) {
 
 	proc, err := pm.StartCommand(ctx, ProcessConfig{
 		ID:          entry.ProcessID,
-		ProjectPath: "/tmp",
+		ProjectPath: os.TempDir(),
 		Command:     "echo",
 		Args:        []string{"hello"},
 		BufferSize:  1024,
@@ -106,7 +107,7 @@ func TestScriptEntryUpdatedOnNormalExit(t *testing.T) {
 	reg := script.NewRegistry()
 	pm.SetScriptRegistry(reg)
 
-	entry, err := reg.Register("exit-ok", "/tmp", &script.Config{Run: "true"})
+	entry, err := reg.Register("exit-ok", os.TempDir(), &script.Config{Run: "true"})
 	if err != nil {
 		t.Fatalf("Register error: %v", err)
 	}
@@ -116,7 +117,7 @@ func TestScriptEntryUpdatedOnNormalExit(t *testing.T) {
 
 	proc, err := pm.StartCommand(ctx, ProcessConfig{
 		ID:          entry.ProcessID,
-		ProjectPath: "/tmp",
+		ProjectPath: os.TempDir(),
 		Command:     exitCommand(0)[0],
 		Args:        exitCommand(0)[1:],
 		BufferSize:  1024,
@@ -142,7 +143,7 @@ func TestScriptEntryUpdatedOnFailedExit(t *testing.T) {
 	reg := script.NewRegistry()
 	pm.SetScriptRegistry(reg)
 
-	entry, err := reg.Register("exit-fail", "/tmp", &script.Config{Run: "false"})
+	entry, err := reg.Register("exit-fail", os.TempDir(), &script.Config{Run: "false"})
 	if err != nil {
 		t.Fatalf("Register error: %v", err)
 	}
@@ -152,7 +153,7 @@ func TestScriptEntryUpdatedOnFailedExit(t *testing.T) {
 
 	proc, err := pm.StartCommand(ctx, ProcessConfig{
 		ID:          entry.ProcessID,
-		ProjectPath: "/tmp",
+		ProjectPath: os.TempDir(),
 		Command:     exitCommand(1)[0],
 		Args:        exitCommand(1)[1:],
 		BufferSize:  1024,
@@ -184,7 +185,7 @@ func TestOutputCallbackFeedsScriptEntry(t *testing.T) {
 	reg := script.NewRegistry()
 	pm.SetScriptRegistry(reg)
 
-	entry, err := reg.Register("output-test", "/tmp", &script.Config{Run: "echo"})
+	entry, err := reg.Register("output-test", os.TempDir(), &script.Config{Run: "echo"})
 	if err != nil {
 		t.Fatalf("Register error: %v", err)
 	}
@@ -194,7 +195,7 @@ func TestOutputCallbackFeedsScriptEntry(t *testing.T) {
 
 	proc, err := pm.StartCommand(ctx, ProcessConfig{
 		ID:          entry.ProcessID,
-		ProjectPath: "/tmp",
+		ProjectPath: os.TempDir(),
 		Command:     echoLinesCommand(3)[0],
 		Args:        echoLinesCommand(3)[1:],
 		BufferSize:  1024,
@@ -240,7 +241,7 @@ func TestOutputCallbackConcurrency(t *testing.T) {
 
 	proc, err := pm.StartCommand(ctx, ProcessConfig{
 		ID:          "concurrent-output",
-		ProjectPath: "/tmp",
+		ProjectPath: os.TempDir(),
 		Command:     echoLinesCommand(50)[0],
 		Args:        echoLinesCommand(50)[1:],
 		BufferSize:  4096,
@@ -278,7 +279,7 @@ func TestNoCallbackNoLineWriters(t *testing.T) {
 
 	proc, err := pm.StartCommand(ctx, ProcessConfig{
 		ID:          "no-callback",
-		ProjectPath: "/tmp",
+		ProjectPath: os.TempDir(),
 		Command:     "echo",
 		Args:        []string{"hello"},
 		BufferSize:  1024,
