@@ -54,10 +54,10 @@ machine "Proc" {
         effect instance="record" from="Old" to="Empty"
         effect instance="record" from="New" to="Empty"
     }
-    action "leave" environment=#true description="recordExit: the record is the replacement's" {
+    action "leave" environment=#true description="recordExit: the record is the replacement's, which may have ended too" {
         move from="Ended" to="Gone"
         roles "manager"
-        requires "self == old and record is New" bound=#true
+        requires "self == old and record in (New, Empty)" bound=#true
     }
 }
 
