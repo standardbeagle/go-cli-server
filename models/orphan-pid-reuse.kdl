@@ -1,0 +1,61 @@
+// The start-up sweep after a daemon crash (process/pidtracker.go CleanupOrphans). The tracking file
+// lists pid P; since the crash the process that had P may have exited, and the system may have given P
+// to a stranger. Windows does that within a second or two.
+//
+// The protection is the identity stored with the entry (the start time, on Unix with the owner): the
+// sweep kills only the process that still has it, and nothing when it is unknown. Without it
+// (unprotected/) the sweep kills whatever has P.
+//
+// Check and kill are one step here. On Windows they are: both use one handle. On Unix a signal names
+// a pid, so the check sits right before it and a reuse in between is not excluded.
+//
+// Tests: process/orphan_identity_test.go.
+model "orphan-pid-reuse"
+fixture "crashed-daemon"
+
+actor "system" role="system"
+
+machine "Pid" {
+    state "Orphan" initial=#true terminal=#true observe="P is the process the crashed daemon started"
+    state "Free" terminal=#true observe="no process has P"
+    state "Stranger" terminal=#true observe="P is an unrelated process"
+    state "StrangerKilled" terminal=#true observe="the sweep killed an unrelated process"
+    instance "p"
+    action "exits" environment=#true description="the orphan ends by itself" {
+        move from="Orphan" to="Free"
+        roles "system"
+    }
+    action "reused" environment=#true description="the system gives P to an unrelated process" {
+        move from="Free" to="Stranger"
+        roles "system"
+    }
+}
+
+machine "Entry" {
+    state "Known" initial=#true terminal=#true observe="the entry holds the process's identity"
+    state "Unknown" terminal=#true observe="the entry holds none: an older file, or it could not be read"
+    instance "entry"
+    action "unreadable" environment=#true description="the identity was not captured" {
+        move from="Known" to="Unknown"
+        roles "system"
+    }
+}
+
+machine "Sweep" {
+    state "Waiting" initial=#true observe="the next daemon has not swept yet"
+    state "Done" terminal=#true observe="CleanupOrphans returned"
+    instance "sweep"
+    action "kill" environment=#true description="P still has the stored identity" {
+        move from="Waiting" to="Done"
+        roles "system"
+        requires "p is Orphan and entry is Known" bound=#true
+        effect instance="p" from="Orphan" to="Free"
+    }
+    action "spare" environment=#true description="nothing proves that P is the orphan" {
+        move from="Waiting" to="Done"
+        roles "system"
+        requires "not (p is Orphan and entry is Known)" bound=#true
+    }
+}
+
+invariant "strangers-live" "count(Pid, StrangerKilled) == 0"
