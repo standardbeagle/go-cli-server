@@ -391,6 +391,8 @@ func (pm *ProcessManager) snapshotDescendants(proc *ManagedProcess) {
 	if proc == nil || proc.cmd == nil || proc.cmd.Process == nil {
 		return
 	}
+	proc.snapshotMu.Lock()
+	defer proc.snapshotMu.Unlock()
 	pid := proc.cmd.Process.Pid
 	descendants := findAllDescendants(pid)
 	// UPSTREAM: this walk occurred while the root was confirmed alive, making

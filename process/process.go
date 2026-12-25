@@ -80,6 +80,10 @@ type ManagedProcess struct {
 	// time limit, so that it gets one signal.
 	stopAsked atomic.Bool
 
+	// snapshotMu makes a snapshot of the descendants one step: a stop and a time
+	// limit may take one at the same time, and the later adds to the earlier.
+	snapshotMu sync.Mutex
+
 	// cmd is the underlying exec.Cmd.
 	cmd *exec.Cmd
 

@@ -46,7 +46,12 @@ func printedPID(t *testing.T, proc *ManagedProcess) int {
 	if err != nil {
 		t.Fatalf("no pid in %q", out)
 	}
-	t.Cleanup(func() { _ = signalKill(pid) })
+	identity := processIdentity(pid)
+	t.Cleanup(func() {
+		if identity != "" && processIdentity(pid) == identity {
+			_ = signalKill(pid)
+		}
+	})
 	return pid
 }
 
