@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -33,6 +34,20 @@ func waitUntil(t *testing.T, what string, done func() bool) {
 			t.Fatalf("timed out waiting for %s", what)
 		}
 	}
+}
+
+// printedPID is the pid the program printed as "pid=N.".
+func printedPID(t *testing.T, proc *ManagedProcess) int {
+	t.Helper()
+	out, _ := proc.Stdout()
+	_, after, _ := strings.Cut(string(out), "pid=")
+	number, _, _ := strings.Cut(after, ".")
+	pid, err := strconv.Atoi(number)
+	if err != nil {
+		t.Fatalf("no pid in %q", out)
+	}
+	t.Cleanup(func() { _ = signalKill(pid) })
+	return pid
 }
 
 func needSetsid(t *testing.T) {
@@ -127,7 +142,7 @@ while :; do sleep 0.05; done`, release, cleanUpScript)
 func TestForcedStop_ReachesACommandStartedDuringTheGracePeriod(t *testing.T) {
 	needSetsid(t)
 	pm := NewProcessManager(ManagerConfig{GracefulTimeout: 100 * time.Millisecond})
-	proc := startShell(t, pm, `trap 'setsid sh -c "echo pid=\$\$.; while :; do sleep 0.05; done" &' TERM
+	proc := startShell(t, pm, `trap 'setsid sh -c "trap : TERM; echo pid=\$\$.; while :; do sleep 0.05; done" &' TERM
 echo ready
 while :; do sleep 0.05; done`)
 	waitUntil(t, "the program", func() bool { return printed(proc, "ready") == 1 })
@@ -138,15 +153,29 @@ while :; do sleep 0.05; done`)
 	if err := pm.StopProcess(context.Background(), proc); err != nil {
 		t.Fatal(err)
 	}
-	out, _ := proc.Stdout()
-	_, after, _ := strings.Cut(string(out), "pid=")
-	number, _, _ := strings.Cut(after, ".")
-	pid, err := strconv.Atoi(number)
-	if err != nil {
-		t.Fatalf("no pid in %q", out)
-	}
-	t.Cleanup(func() { _ = signalKill(pid) })
+	pid := printedPID(t, proc)
 	waitUntil(t, "the command to be killed", func() bool { return hasReleasedResources(pid) })
+}
+
+// A time limit ended the parent of a descendant in a session of its own: a stop
+// that follows cannot find it by walking down from the program any more.
+func TestForcedStop_ReachesADescendantATimeLimitOrphaned(t *testing.T) {
+	needSetsid(t)
+	pm := NewProcessManager(ManagerConfig{GracefulTimeout: 100 * time.Millisecond})
+	proc := startShell(t, pm, `trap : TERM
+sh -c 'setsid sh -c "trap : TERM; echo pid=\$\$.; while :; do sleep 0.05; done" & wait' &
+while :; do sleep 0.05; done`)
+	waitUntil(t, "the descendant", func() bool { return printed(proc, "pid=") == 1 })
+	pid := printedPID(t, proc)
+	if err := proc.cmd.Cancel(); err != nil { // what os/exec calls at the time limit
+		t.Fatal(err)
+	}
+	waitUntil(t, "its parent to end", func() bool { return !slices.Contains(findAllDescendants(proc.PID()), pid) })
+
+	if err := pm.StopProcess(context.Background(), proc); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "the descendant to be killed", func() bool { return hasReleasedResources(pid) })
 }
 
 // Many programs take a second SIGTERM as "stop at once".
