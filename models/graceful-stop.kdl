@@ -1,0 +1,107 @@
+// A graceful stop of a program that starts a command to clean up when it is asked to stop
+// (process/lifecycle_unix.go askTreeToStop, signalProcessGroup).
+//
+// The stop signals the program's process group, then each descendant it knows of outside the group.
+// The protection is that it lists the descendants before the first signal, so the clean-up command is
+// not among them. Without it (unprotected/) the list was made after that signal, and the stop ended the
+// clean-up command it had caused. The kill after the grace period lists again: nothing may survive it.
+//
+// Not in the model: a time limit that passes during the grace period (Start's cmd.Cancel) does not ask
+// again (stopAsked), and when a time limit alone ends the program, os/exec kills only the program after
+// the grace period, so a clean-up command outside the group that started since the signal is left.
+//
+// The clean-up command stands for one outside the group; the group's signal never reaches it, because it
+// starts in answer to that signal.
+//
+// The check warns that no reachable state enables listWith and askListed. That is the protection; both
+// are reachable in the unprotected variant.
+//
+// Tests: process/graceful_stop_unix_test.go.
+model "graceful-stop"
+fixture "program-running"
+
+actor "manager" role="manager"
+
+machine "CleanUp" {
+    state "NotStarted" initial=#true terminal=#true observe="the program has not started its clean-up command"
+    state "Running" observe="the clean-up command runs"
+    state "Finished" terminal=#true observe="the clean-up command ended by itself"
+    state "Interrupted" terminal=#true observe="the stop's signal ended it during the grace period"
+    state "Killed" terminal=#true observe="it was killed after the grace period"
+    instance "command"
+    action "start" environment=#true description="the program answers the signal" {
+        move from="NotStarted" to="Running"
+        roles "manager"
+        requires "stop in (GroupAsked, Asked)" bound=#true
+    }
+    action "finish" environment=#true {
+        move from="Running" to="Finished"
+        roles "manager"
+    }
+}
+
+machine "List" {
+    state "Without" initial=#true terminal=#true observe="the clean-up command is not on the stop's list"
+    state "With" terminal=#true observe="it is on the list"
+    instance "list"
+}
+
+machine "Stop" {
+    state "Begun" initial=#true observe="nothing is listed, nothing is asked"
+    state "Listed" observe="the descendants are listed"
+    state "GroupAsked" observe="the program's group has the signal"
+    state "Asked" observe="every process on the list has the signal, the grace period runs"
+    state "GroupKilled" observe="the grace period is over, the program's group is killed"
+    state "Ended" terminal=#true observe="the stop has killed what was left"
+    state "Clean" terminal=#true observe="the program ended by itself"
+    instance "stop"
+    action "listWith" environment=#true {
+        move from="Begun" to="Listed"
+        roles "manager"
+        requires "command is Running" bound=#true
+        effect instance="list" from="Without" to="With"
+    }
+    action "listWithout" environment=#true {
+        move from="Begun" to="Listed"
+        roles "manager"
+        requires "not (command is Running)" bound=#true
+    }
+    action "askGroup" environment=#true {
+        move from="Listed" to="GroupAsked"
+        roles "manager"
+    }
+    action "askListed" environment=#true description="the clean-up command is on the list" {
+        move from="GroupAsked" to="Asked"
+        roles "manager"
+        requires "list is With and command is Running" bound=#true
+        effect instance="command" from="Running" to="Interrupted"
+    }
+    action "askOthers" environment=#true description="the clean-up command is not on the list, or has ended" {
+        move from="GroupAsked" to="Asked"
+        roles "manager"
+        requires "not (list is With and command is Running)" bound=#true
+    }
+    action "programEnds" environment=#true description="it waits for its clean-up command" {
+        move from="Asked" to="Clean"
+        roles "manager"
+        requires "not (command is Running)" bound=#true
+    }
+    action "graceOver" environment=#true {
+        move from="Asked" to="GroupKilled"
+        roles "manager"
+    }
+    action "killListedAgain" environment=#true {
+        move from="GroupKilled" to="Ended"
+        roles "manager"
+        requires "command is Running" bound=#true
+        effect instance="command" from="Running" to="Killed"
+    }
+    action "killNothing" environment=#true {
+        move from="GroupKilled" to="Ended"
+        roles "manager"
+        requires "not (command is Running)" bound=#true
+    }
+}
+
+invariant "clean-up-is-not-interrupted" "count(CleanUp, Interrupted) == 0"
+invariant "nothing-survives" "stop in (Ended, Clean) => not (command is Running)"
