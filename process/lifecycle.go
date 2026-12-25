@@ -81,6 +81,9 @@ func (pm *ProcessManager) Start(ctx context.Context, proc *ManagedProcess) error
 	// then escalates to SIGKILL if the group does not exit in time.
 	proc.cmd.WaitDelay = pm.gracefulTimeout()
 	proc.cmd.Cancel = func() error {
+		if !proc.stopAsked.CompareAndSwap(false, true) {
+			return nil // a stop has asked already; a second signal would end the clean-up
+		}
 		pm.snapshotDescendants(proc)
 		if proc.cmd.Process != nil {
 			return pm.signalProcessGroup(proc.cmd.Process.Pid, syscall.SIGTERM)
@@ -432,7 +435,7 @@ func (pm *ProcessManager) StopProcess(ctx context.Context, proc *ManagedProcess)
 	// If the graceful signal cannot be delivered (Windows with no console attached,
 	// where CTRL_BREAK fails; or a group that is already gone), escalate now instead
 	// of idling the full GracefulTimeout waiting for a signal the process never got.
-	if proc.cmd != nil && proc.cmd.Process != nil {
+	if proc.cmd != nil && proc.cmd.Process != nil && proc.stopAsked.CompareAndSwap(false, true) {
 		if gerr := pm.signalProcessGroup(proc.cmd.Process.Pid, syscall.SIGTERM); gerr != nil {
 			return pm.forceKill(proc)
 		}

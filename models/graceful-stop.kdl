@@ -4,7 +4,11 @@
 // The stop signals the program's process group, then each descendant it knows of outside the group.
 // The protection is that it lists the descendants before the first signal, so the clean-up command is
 // not among them. Without it (unprotected/) the list was made after that signal, and the stop ended the
-// clean-up command it had caused. The kill after the grace period lists afresh: nothing may survive it.
+// clean-up command it had caused. The kill after the grace period lists again: nothing may survive it.
+//
+// Not in the model: a time limit that passes during the grace period (Start's cmd.Cancel) does not ask
+// again (stopAsked), and when a time limit alone ends the program, os/exec kills only the program after
+// the grace period, so a clean-up command outside the group that started since the signal is left.
 //
 // The clean-up command stands for one outside the group; the group's signal never reaches it, because it
 // starts in answer to that signal.
@@ -86,7 +90,7 @@ machine "Stop" {
         move from="Asked" to="GroupKilled"
         roles "manager"
     }
-    action "killListedAfresh" environment=#true {
+    action "killListedAgain" environment=#true {
         move from="GroupKilled" to="Ended"
         roles "manager"
         requires "command is Running" bound=#true

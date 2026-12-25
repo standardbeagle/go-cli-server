@@ -34,8 +34,11 @@ func setProcAttr(cmd *exec.Cmd) {
 // and the persistent tracker are consulted here to catch setsid-escaped
 // grandchildren that have since been reparented to init.
 func (pm *ProcessManager) signalProcessGroup(pid int, sig syscall.Signal) error {
+	// Listed before the first signal: the program answers it, or dies of it and
+	// leaves its children to init.
+	listed := pm.listDescendants(pid)
 	if sig != syscall.SIGKILL {
-		pm.askTreeToStop(pid, sig)
+		pm.askToStop(pid, sig, listed)
 		return nil
 	}
 
@@ -44,54 +47,113 @@ func (pm *ProcessManager) signalProcessGroup(pid int, sig syscall.Signal) error 
 	signalVerifiedProcessGroup(pid, sig, processIdentity, syscall.Getpgid, syscall.Kill)
 	_ = syscall.Kill(pid, sig)
 
-	// Listed after the group is dead, so that nothing it started last is missed.
-	for _, childPID := range pm.knownDescendants(pid) {
-		identity := processIdentity(childPID)
-		if identity == "" {
-			continue
+	kill := func(childPID int, identity string) {
+		if processIdentity(childPID) != identity {
+			return
 		}
 		_ = syscall.Kill(childPID, sig)
 		// Setsid-escaped descendants have their own pgid — signal that
 		// group so any grandchildren of the escapee die too.
 		signalVerifiedProcessGroup(childPID, sig, onlyIdentity(identity), syscall.Getpgid, syscall.Kill)
 	}
+	for childPID, d := range listed {
+		kill(childPID, d.identity)
+	}
+	// Again, for what an escaped descendant started in the meantime.
+	pm.eachDescendant(pid, func(childPID int, identity string) {
+		if _, done := listed[childPID]; !done {
+			kill(childPID, identity)
+		}
+	})
 	return nil
 }
 
-// askTreeToStop sends a signal that a program may answer, such as SIGTERM, to
-// pid's process group and to every descendant outside of it, once each.
+// askToStop sends a signal that a program may answer, such as SIGTERM, to pid's
+// process group and to every listed descendant outside of it, once each.
 //
-// The descendants are listed before the first signal. A program may start a
-// command of its own to clean up when the signal arrives; listed afterwards,
-// that command would be among the descendants and get the signal too. Many
-// programs also take a second signal as "stop at once, without cleaning up".
-func (pm *ProcessManager) askTreeToStop(pid int, sig syscall.Signal) {
-	identities := descendantIdentities(pm.knownDescendants(pid))
-
+// The list is from before the first signal. A program may start a command of
+// its own to clean up when the signal arrives; listed afterwards, that command
+// would get the signal too. Many programs also take a second signal as "stop at
+// once, without cleaning up".
+func (pm *ProcessManager) askToStop(pid int, sig syscall.Signal, listed map[int]descendant) {
 	asked := make(map[int]bool) // process groups that got the signal
-	askGroup := func(leader int, identityFn func(int) string) {
-		if signalVerifiedProcessGroup(leader, sig, identityFn, syscall.Getpgid, syscall.Kill) {
-			asked[leader] = true
-		}
-	}
-	askGroup(pid, processIdentity)
-	if !asked[pid] {
+	if signalVerifiedProcessGroup(pid, sig, processIdentity, syscall.Getpgid, syscall.Kill) {
+		asked[pid] = true
+	} else {
 		_ = syscall.Kill(pid, sig)
 	}
 	if pm.groupAskedHook != nil {
 		pm.groupAskedHook()
 	}
 
-	// Groups first: a descendant's group may be led by another one.
-	for descendant, identity := range identities {
-		askGroup(descendant, onlyIdentity(identity))
-	}
-	for descendant, identity := range identities {
-		pgid, err := syscall.Getpgid(descendant)
-		if err != nil || asked[pgid] || processIdentity(descendant) != identity {
-			continue
+	// Each one's group is the one it was in when it was listed: a process that
+	// got its group's signal may have left the group since, to clean up.
+	// Groups come first, because a descendant's group may be led by another one.
+	for childPID, d := range listed {
+		if d.pgid == childPID && signalVerifiedProcessGroup(childPID, sig, onlyIdentity(d.identity), syscall.Getpgid, syscall.Kill) {
+			asked[childPID] = true
 		}
-		_ = syscall.Kill(descendant, sig)
+	}
+	for childPID, d := range listed {
+		if !asked[d.pgid] && processIdentity(childPID) == d.identity {
+			_ = syscall.Kill(childPID, sig)
+		}
+	}
+}
+
+// descendant is what a process was when it was listed.
+type descendant struct {
+	identity string
+	pgid     int
+}
+
+func (pm *ProcessManager) listDescendants(pid int) map[int]descendant {
+	listed := make(map[int]descendant)
+	pm.eachDescendant(pid, func(childPID int, identity string) {
+		pgid, err := syscall.Getpgid(childPID)
+		if err == nil && processIdentity(childPID) == identity {
+			listed[childPID] = descendant{identity: identity, pgid: pgid}
+		}
+	})
+	return listed
+}
+
+// eachDescendant calls visit once for each descendant of pid, with its
+// identity, from every available source:
+//  1. live PPID walk (best-effort, may be empty if root is already gone)
+//  2. descendant cache on the managed process (snapshotted pre-cancel)
+//  3. persistent PID tracker (background scanner results)
+func (pm *ProcessManager) eachDescendant(pid int, visit func(childPID int, identity string)) {
+	seen := make(map[int]struct{})
+	found := func(childPID int, identity string) {
+		if childPID <= 1 || childPID == pid || identity == "" {
+			return
+		}
+		if _, ok := seen[childPID]; ok {
+			return
+		}
+		seen[childPID] = struct{}{}
+		visit(childPID, identity)
+	}
+
+	for _, d := range findAllDescendants(pid) {
+		found(d, processIdentity(d))
+	}
+	if proc := pm.lookupByPID(pid); proc != nil {
+		if stored, ok := pm.cleanupIdentities.Load(proc); ok {
+			for d, identity := range stored.(map[int]string) {
+				found(d, identity)
+			}
+		}
+	}
+	if dt, ok := pm.pidTracker.(VerifiedDescendantTracker); ok {
+		for _, d := range dt.GetVerifiedDescendants(pid) {
+			found(d.PID, d.Identity)
+		}
+	} else if dt, ok := pm.pidTracker.(DescendantTracker); ok {
+		for _, d := range dt.GetDescendants(pid) {
+			found(d, processIdentity(d))
+		}
 	}
 }
 
@@ -104,35 +166,6 @@ func onlyIdentity(identity string) func(int) string {
 		}
 		return identity
 	}
-}
-
-// knownDescendants lists the descendants of pid from every available source:
-//  1. live PPID walk (best-effort, may be empty if root is already gone)
-//  2. descendant cache on the managed process (snapshotted pre-cancel)
-//  3. persistent PID tracker (background scanner results)
-func (pm *ProcessManager) knownDescendants(pid int) []int {
-	found := findAllDescendants(pid)
-	if proc := pm.lookupByPID(pid); proc != nil {
-		found = append(found, proc.Descendants()...)
-	}
-	if dt, ok := pm.pidTracker.(VerifiedDescendantTracker); ok {
-		for _, d := range dt.GetVerifiedDescendants(pid) {
-			found = append(found, d.PID)
-		}
-	} else if dt, ok := pm.pidTracker.(DescendantTracker); ok {
-		found = append(found, dt.GetDescendants(pid)...)
-	}
-
-	seen := make(map[int]bool, len(found))
-	descendants := make([]int, 0, len(found))
-	for _, d := range found {
-		if d <= 1 || d == pid || seen[d] {
-			continue
-		}
-		seen[d] = true
-		descendants = append(descendants, d)
-	}
-	return descendants
 }
 
 // signalVerifiedProcessGroup emits a negative-PID signal only for a confirmed

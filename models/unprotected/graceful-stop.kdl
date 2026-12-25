@@ -73,7 +73,7 @@ machine "Stop" {
         move from="Asked" to="GroupKilled"
         roles "manager"
     }
-    action "killListedAfresh" environment=#true {
+    action "killListedAgain" environment=#true {
         move from="GroupKilled" to="Ended"
         roles "manager"
         requires "command is Running" bound=#true

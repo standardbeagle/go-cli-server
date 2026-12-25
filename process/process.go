@@ -76,6 +76,10 @@ type ManagedProcess struct {
 	// pid holds the OS process ID (-1 if not started).
 	pid atomic.Int32
 
+	// stopAsked is set by whoever asks the process to stop first, a stop or its
+	// time limit, so that it gets one signal.
+	stopAsked atomic.Bool
+
 	// cmd is the underlying exec.Cmd.
 	cmd *exec.Cmd
 
