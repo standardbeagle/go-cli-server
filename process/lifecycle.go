@@ -79,11 +79,7 @@ func (pm *ProcessManager) Start(ctx context.Context, proc *ManagedProcess) error
 	// is reaped the /proc PPID chain is gone and grandchildren (e.g. dotnet
 	// watch → app) would be un-findable, left orphaned holding ports. WaitDelay
 	// then escalates to SIGKILL if the group does not exit in time.
-	gracefulTimeout := pm.config.GracefulTimeout
-	if gracefulTimeout == 0 {
-		gracefulTimeout = 5 * time.Second
-	}
-	proc.cmd.WaitDelay = gracefulTimeout
+	proc.cmd.WaitDelay = pm.gracefulTimeout()
 	proc.cmd.Cancel = func() error {
 		pm.snapshotDescendants(proc)
 		if proc.cmd.Process != nil {
@@ -174,7 +170,7 @@ func (pm *ProcessManager) Start(ctx context.Context, proc *ManagedProcess) error
 func (pm *ProcessManager) failStart(proc *ManagedProcess) {
 	proc.SetState(StateFailed)
 	pm.IncrementFailed()
-	pm.RemoveByPath(proc.ID, proc.ProjectPath)
+	pm.remove(proc)
 	if proc.cancel != nil {
 		proc.cancel()
 	}
@@ -198,6 +194,9 @@ func (pm *ProcessManager) waitForProcess(proc *ManagedProcess) {
 	}
 
 	err := proc.cmd.Wait()
+	if pm.reapedHook != nil {
+		pm.reapedHook(proc)
+	}
 	waitDelay := errors.Is(err, exec.ErrWaitDelay)
 	if waitDelay {
 		err = nil
@@ -404,19 +403,12 @@ func (pm *ProcessManager) snapshotDescendants(proc *ManagedProcess) {
 
 // StopProcess terminates the given process.
 func (pm *ProcessManager) StopProcess(ctx context.Context, proc *ManagedProcess) error {
-	state := proc.State()
-	if state == StateStopped || state == StateFailed {
-		return nil
-	}
-
 	if !proc.CompareAndSwapState(StateRunning, StateStopping) {
-		if proc.State() == StateStopping {
-			select {
-			case <-proc.done:
-				return nil
-			case <-ctx.Done():
-				return ctx.Err()
-			}
+		switch proc.State() {
+		case StateStopped, StateFailed:
+			return nil
+		case StateStopping:
+			return pm.waitForStop(ctx, proc)
 		}
 		return fmt.Errorf("%w: cannot stop process %s (state: %s)",
 			ErrInvalidState, proc.ID, proc.State())
@@ -446,23 +438,89 @@ func (pm *ProcessManager) StopProcess(ctx context.Context, proc *ManagedProcess)
 		}
 	}
 
-	gracefulTimeout := pm.config.GracefulTimeout
-	if gracefulTimeout == 0 {
-		gracefulTimeout = 5 * time.Second
-	}
-
 	select {
 	case <-proc.done:
 		return nil
-	case <-time.After(gracefulTimeout):
+	case <-time.After(pm.gracefulTimeout()):
 		return pm.forceKill(proc)
 	case <-ctx.Done():
 		return pm.forceKill(proc)
 	}
 }
 
-// forceKill forcefully terminates the process.
+func (pm *ProcessManager) gracefulTimeout() time.Duration {
+	if pm.config.GracefulTimeout == 0 {
+		return 5 * time.Second
+	}
+	return pm.config.GracefulTimeout
+}
+
+// killTimeout is how long a killed process may take to go. The system ends one
+// at once, unless it is stuck in a call that cannot be interrupted.
+const killTimeout = 5 * time.Second
+
+// forceKill kills the process and waits until it is gone.
 func (pm *ProcessManager) forceKill(proc *ManagedProcess) error {
+	if err := pm.kill(proc); err != nil {
+		return err
+	}
+	return pm.waitUntilGone(context.Background(), proc, killTimeout)
+}
+
+// waitForStop waits for a stop that another caller began, and kills the process
+// again when that one is over: its kill may have been refused.
+func (pm *ProcessManager) waitForStop(ctx context.Context, proc *ManagedProcess) error {
+	err := pm.waitUntilGone(ctx, proc, pm.gracefulTimeout()+killTimeout)
+	if errors.Is(err, ErrStillRunning) {
+		return pm.forceKill(proc)
+	}
+	return err
+}
+
+// waitUntilGone returns nil once the process has ended, ErrStillRunning when
+// limit passes first. Its end is recorded after its output is closed, which a
+// surviving child can delay by seconds; after a moment, the process itself being
+// gone is enough.
+func (pm *ProcessManager) waitUntilGone(ctx context.Context, proc *ManagedProcess, limit time.Duration) error {
+	expired := pm.after(limit)
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-proc.done:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-tick.C:
+			if pm.isGone(proc) {
+				return nil
+			}
+		case <-expired:
+			if pm.isGone(proc) {
+				return nil
+			}
+			return fmt.Errorf("process %s (pid %d) is %w; it is probably stuck in a system call, "+
+				"such as one to a disk or network drive that does not answer", proc.ID, proc.PID(), ErrStillRunning)
+		}
+	}
+}
+
+// isGone reports whether the process no longer runs, or never will.
+func (pm *ProcessManager) isGone(proc *ManagedProcess) bool {
+	select {
+	case <-proc.done:
+		return true
+	default:
+		if proc.State() == StateStarting { // before the pid: Start sets both
+			return false
+		}
+		pid := proc.PID()
+		return pid <= 0 || pm.released(pid)
+	}
+}
+
+// kill sends the kill and does not wait for it.
+func (pm *ProcessManager) kill(proc *ManagedProcess) error {
 	if proc.cmd == nil || proc.cmd.Process == nil {
 		return nil
 	}
@@ -483,13 +541,7 @@ func (pm *ProcessManager) forceKill(proc *ManagedProcess) error {
 	if killErr != nil {
 		return fmt.Errorf("failed to force kill process %s: %w", proc.ID, killErr)
 	}
-
-	select {
-	case <-proc.done:
-		return nil
-	case <-time.After(100 * time.Millisecond):
-		return nil
-	}
+	return nil
 }
 
 // Restart stops a process and starts a new one with the same configuration.
@@ -511,7 +563,7 @@ func (pm *ProcessManager) Restart(ctx context.Context, id string) (*ManagedProce
 		return nil, fmt.Errorf("failed to stop process for restart: %w", err)
 	}
 
-	pm.RemoveByPath(proc.ID, proc.ProjectPath)
+	pm.remove(proc)
 
 	newProc := NewManagedProcess(ProcessConfig{
 		ID:             id,
@@ -583,23 +635,25 @@ func (pm *ProcessManager) StartOrReuse(ctx context.Context, cfg ProcessConfig) (
 			result.Reused = true
 			return result, nil
 		case StateStopped, StateFailed:
-			pm.RemoveByPath(cfg.ID, cfg.ProjectPath)
+			pm.remove(existing)
 			result.Cleaned = true
 		case StateStopping:
-			select {
-			case <-existing.Done():
-				pm.RemoveByPath(cfg.ID, cfg.ProjectPath)
-				result.Cleaned = true
-			case <-ctx.Done():
-				return nil, ctx.Err()
+			if err := pm.waitForStop(ctx, existing); err != nil {
+				return nil, err
 			}
+			pm.remove(existing)
+			result.Cleaned = true
 		default:
-			pm.RemoveByPath(cfg.ID, cfg.ProjectPath)
+			pm.remove(existing)
 		}
 	}
 
 	proc := NewManagedProcess(cfg)
-	if err := pm.Start(ctx, proc); err != nil {
+	err = pm.Start(ctx, proc)
+	if errors.Is(err, ErrProcessExists) {
+		return pm.StartOrReuse(ctx, cfg) // another caller was first: use its process
+	}
+	if err != nil {
 		return nil, err
 	}
 
@@ -613,13 +667,16 @@ func (pm *ProcessManager) RunSync(ctx context.Context, cfg ProcessConfig) (int, 
 	if err != nil {
 		return -1, err
 	}
-	defer pm.RemoveByPath(proc.ID, proc.ProjectPath)
 
 	select {
 	case <-proc.done:
+		pm.remove(proc)
 		return proc.ExitCode(), nil
 	case <-ctx.Done():
-		_ = pm.StopProcess(ctx, proc) // Best-effort cleanup on context cancellation
+		if err := pm.StopProcess(ctx, proc); err != nil {
+			return -1, errors.Join(ctx.Err(), err)
+		}
+		pm.remove(proc)
 		return -1, ctx.Err()
 	}
 }
