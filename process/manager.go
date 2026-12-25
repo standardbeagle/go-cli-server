@@ -100,6 +100,11 @@ type ProcessManager struct {
 	// Script registry for automatic lifecycle integration
 	scriptRegistry *script.Registry
 
+	// recorded names, for each process key, the process the PID tracker and the
+	// script entry describe: the last one that started. See recordExit.
+	recordMu sync.Mutex
+	recorded map[string]*ManagedProcess
+
 	// Shutdown coordination
 	shutdownOnce sync.Once
 	shutdownChan chan struct{}
@@ -127,6 +132,9 @@ type ProcessManager struct {
 	// that window to prove the child cannot run inside it.
 	postSpawnHook     func()
 	shutdownGuardHook func()
+	// exitGuardHook runs when a process shows as ended but its end is not
+	// recorded yet. Nil in production; a test starts the replacement there.
+	exitGuardHook func(*ManagedProcess)
 }
 
 // DefaultScanInterval is the default interval for descendant tree scanning.

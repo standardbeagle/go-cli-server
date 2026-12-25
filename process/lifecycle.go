@@ -160,19 +160,7 @@ func (pm *ProcessManager) Start(ctx context.Context, proc *ManagedProcess) error
 	proc.SetState(StateRunning)
 	pm.startMu.Unlock()
 
-	// Track PID for orphan cleanup
-	if pm.pidTracker != nil {
-		pgid := getProcessGroupID(pid)
-		_ = pm.pidTracker.Add(proc.ID, pid, pgid, proc.ProjectPath)
-	}
-
-	// Notify script registry of successful start
-	if pm.scriptRegistry != nil {
-		if entry, ok := pm.scriptRegistry.GetByProcessID(proc.ID); ok {
-			entry.SetState(script.StateRunning)
-			entry.IncrementStartCount()
-		}
-	}
+	pm.recordStart(proc, pid)
 
 	// Start goroutine to wait for completion. The process is spawned; hand the
 	// WaitGroup ticket to waitForProcess (its deferred wg.Done pairs with the
@@ -282,37 +270,20 @@ func (pm *ProcessManager) waitForProcess(proc *ManagedProcess) {
 		// to Stopped and do NOT inflate the failure counter. Only a process that
 		// died on its own (from Running/Starting) is a genuine failure.
 		if proc.CompareAndSwapState(StateStopping, StateStopped) {
-			if pm.scriptRegistry != nil {
-				if entry, ok := pm.scriptRegistry.GetByProcessID(proc.ID); ok {
-					entry.SetState(script.StateStopped)
-				}
-			}
+			err = nil
 		} else {
 			proc.SetState(StateFailed)
 			pm.IncrementFailed()
-
-			if pm.scriptRegistry != nil {
-				if entry, ok := pm.scriptRegistry.GetByProcessID(proc.ID); ok {
-					entry.SetState(script.StateFailed)
-					entry.IncrementFailCount()
-					entry.SetLastError(err.Error())
-				}
-			}
 		}
 	} else {
 		proc.exitCode.Store(0)
 		proc.SetState(StateStopped)
-
-		if pm.scriptRegistry != nil {
-			if entry, ok := pm.scriptRegistry.GetByProcessID(proc.ID); ok {
-				entry.SetState(script.StateStopped)
-			}
-		}
 	}
 
-	if pm.pidTracker != nil {
-		_ = pm.pidTracker.Remove(proc.ID, proc.ProjectPath)
+	if pm.exitGuardHook != nil {
+		pm.exitGuardHook(proc)
 	}
+	pm.recordExit(proc, err)
 
 	// Release the process context now that it is reaped. On the graceful stop path
 	// StopProcess no longer cancels it (that would SIGKILL early), so cancel here
@@ -323,6 +294,62 @@ func (pm *ProcessManager) waitForProcess(proc *ManagedProcess) {
 	}
 
 	close(proc.done)
+}
+
+// recordStart tells the PID tracker and the script registry that proc runs.
+func (pm *ProcessManager) recordStart(proc *ManagedProcess, pid int) {
+	pm.recordMu.Lock()
+	defer pm.recordMu.Unlock()
+
+	if pm.recorded == nil {
+		pm.recorded = make(map[string]*ManagedProcess)
+	}
+	pm.recorded[processKey(proc.ID, proc.ProjectPath)] = proc
+	if pm.pidTracker != nil {
+		_ = pm.pidTracker.Add(proc.ID, pid, getProcessGroupID(pid), proc.ProjectPath)
+	}
+	if entry := pm.scriptEntry(proc); entry != nil {
+		entry.SetState(script.StateRunning)
+		entry.IncrementStartCount()
+	}
+}
+
+// recordExit tells them that proc ended; failure is nil for a clean or wanted
+// end. A process shows as ended before this runs, so its replacement may have
+// started by now. Both records are kept by ID and are the replacement's then:
+// clearing them would lose a live process from the orphan file and show its
+// script as stopped.
+func (pm *ProcessManager) recordExit(proc *ManagedProcess, failure error) {
+	pm.recordMu.Lock()
+	defer pm.recordMu.Unlock()
+
+	key := processKey(proc.ID, proc.ProjectPath)
+	if pm.recorded[key] != proc {
+		return
+	}
+	delete(pm.recorded, key)
+	if pm.pidTracker != nil {
+		_ = pm.pidTracker.Remove(proc.ID, proc.ProjectPath)
+	}
+	entry := pm.scriptEntry(proc)
+	if entry == nil {
+		return
+	}
+	if failure == nil {
+		entry.SetState(script.StateStopped)
+		return
+	}
+	entry.SetState(script.StateFailed)
+	entry.IncrementFailCount()
+	entry.SetLastError(failure.Error())
+}
+
+func (pm *ProcessManager) scriptEntry(proc *ManagedProcess) *script.Entry {
+	if pm.scriptRegistry == nil {
+		return nil
+	}
+	entry, _ := pm.scriptRegistry.GetByProcessID(proc.ID)
+	return entry
 }
 
 // mergeVerifiedDescendants carries scanner-captured identities unchanged into
