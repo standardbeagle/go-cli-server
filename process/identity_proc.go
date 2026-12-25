@@ -3,6 +3,7 @@
 package process
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"strings"
@@ -41,4 +42,20 @@ func processIdentity(pid int) string {
 		}
 	}
 	return starttime + ":" + uid
+}
+
+// isZombie reports whether /proc says the process is in state Z. On a system
+// without procfs it conservatively reports false, so callers fall back to their
+// timeout rather than assuming an exit that may not have happened.
+func isZombie(pid int) bool {
+	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		return false
+	}
+	// The comm field is parenthesized and may contain spaces; state follows it.
+	close := bytes.LastIndexByte(data, ')')
+	if close < 0 || close+2 >= len(data) {
+		return false
+	}
+	return data[close+2] == 'Z'
 }
