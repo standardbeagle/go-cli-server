@@ -1,0 +1,61 @@
+// A stop that has to kill, and the start of a replacement (process/lifecycle.go forceKill,
+// waitUntilGone, StartOrReuse). A kill does not end a process that is stuck in a system call until that
+// call returns, if it ever does.
+//
+// The protection is that a stop answers "stopped" only for a process that is gone; after a limit it
+// answers that it is still running. Without it (unprotected/) the stop answered "stopped" 100 ms after
+// the kill, and a restart then ran two copies.
+//
+// Test: process/still_running_test.go.
+model "forced-stop"
+fixture "process-running"
+
+actor "manager" role="manager"
+
+machine "Proc" {
+    state "Running" terminal=#true observe="the process runs"
+    state "Killed" terminal=#true observe="it was sent the kill and still runs"
+    state "Gone" terminal=#true observe="the process no longer runs"
+    state "Unspawned" terminal=#true observe="not started"
+    instance "old" initial="Running"
+    instance "new" initial="Unspawned"
+    action "ends" environment=#true description="the system ends the killed process" {
+        move from="Killed" to="Gone"
+        roles "manager"
+        requires "self == old" bound=#true
+    }
+    action "replace" environment=#true description="a restart starts the replacement once the stop answered stopped" {
+        move from="Unspawned" to="Running"
+        roles "manager"
+        requires "stop is Stopped" bound=#true
+    }
+}
+
+machine "Stop" {
+    state "Asked" initial=#true observe="the stop has not killed yet"
+    state "Waiting" observe="the kill is sent, the stop waits"
+    state "Stopped" terminal=#true observe="the stop answered: stopped"
+    state "StillRunning" terminal=#true observe="the stop answered: still running"
+    instance "stop"
+    action "kill" environment=#true {
+        move from="Asked" to="Waiting"
+        roles "manager"
+        effect instance="old" from="Running" to="Killed"
+    }
+    action "seesItGone" environment=#true {
+        move from="Waiting" to="Stopped"
+        roles "manager"
+        requires "old is Gone" bound=#true
+    }
+    action "givesUp" environment=#true description="the limit passed" {
+        move from="Waiting" to="StillRunning"
+        roles "manager"
+    }
+    action "askAgain" environment=#true {
+        move from="StillRunning" to="Waiting"
+        roles "manager"
+    }
+}
+
+invariant "stopped-is-true" "stop is Stopped => old is Gone"
+invariant "one-copy" "new is Running => old is Gone"

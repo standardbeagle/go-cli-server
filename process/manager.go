@@ -20,6 +20,8 @@ var (
 	ErrProcessAmbiguous = errors.New("process ID is ambiguous across project paths")
 	// ErrInvalidState is returned when an operation is invalid for the current state.
 	ErrInvalidState = errors.New("invalid process state for operation")
+	// ErrStillRunning is returned when a process did not end after it was killed.
+	ErrStillRunning = errors.New("still running after it was killed")
 	// ErrShuttingDown is returned when the manager is shutting down.
 	ErrShuttingDown = errors.New("process manager is shutting down")
 	// ErrStdinNotEnabled is returned when trying to write to stdin that's not enabled.
@@ -135,6 +137,10 @@ type ProcessManager struct {
 	// exitGuardHook runs when a process shows as ended but its end is not
 	// recorded yet. Nil in production; a test starts the replacement there.
 	exitGuardHook func(*ManagedProcess)
+	// released and after are hasReleasedResources and time.After. A test has no
+	// process that survives a kill, so it replaces them to stand for one.
+	released func(pid int) bool
+	after    func(time.Duration) <-chan time.Time
 }
 
 // DefaultScanInterval is the default interval for descendant tree scanning.
@@ -146,6 +152,8 @@ func NewProcessManager(config ManagerConfig) *ProcessManager {
 		config:       config,
 		pidTracker:   config.PIDTracker,
 		shutdownChan: make(chan struct{}),
+		released:     hasReleasedResources,
+		after:        time.After,
 	}
 
 	if config.HealthCheckPeriod > 0 {
@@ -428,7 +436,7 @@ func (pm *ProcessManager) Shutdown(ctx context.Context) error {
 			pm.processes.Range(func(key, value any) bool {
 				proc := value.(*ManagedProcess)
 				if proc.IsRunning() {
-					_ = pm.forceKill(proc)
+					_ = pm.kill(proc) // ctx is over: no time left to wait
 				}
 				return true
 			})
@@ -469,7 +477,8 @@ func waitForProcessManagerGroup(ctx context.Context, wg *sync.WaitGroup) error {
 	}
 }
 
-// StopByProjectPath stops all running processes for a specific project path.
+// StopByProjectPath stops all running processes for a specific project path and
+// returns the IDs of those that are gone.
 func (pm *ProcessManager) StopByProjectPath(ctx context.Context, projectPath string) ([]string, error) {
 	var stopWg sync.WaitGroup
 	var errMu sync.Mutex
@@ -497,7 +506,6 @@ func (pm *ProcessManager) StopByProjectPath(ctx context.Context, projectPath str
 				}
 			}(proc)
 		}
-		stoppedIDs = append(stoppedIDs, proc.ID)
 	}
 
 	done := make(chan struct{})
@@ -511,14 +519,17 @@ func (pm *ProcessManager) StopByProjectPath(ctx context.Context, projectPath str
 	case <-ctx.Done():
 		for _, proc := range toStop {
 			if proc.IsRunning() {
-				_ = pm.forceKill(proc)
+				_ = pm.kill(proc) // its StopProcess waits
 			}
 		}
 		<-done
 	}
 
 	for _, proc := range toStop {
-		pm.RemoveByPath(proc.ID, proc.ProjectPath)
+		if pm.isGone(proc) { // one that survived stays, so it can be stopped again
+			pm.RemoveByPath(proc.ID, proc.ProjectPath)
+			stoppedIDs = append(stoppedIDs, proc.ID)
+		}
 	}
 
 	errMu.Lock()
@@ -568,14 +579,16 @@ func (pm *ProcessManager) StopAll(ctx context.Context) error {
 	case <-ctx.Done():
 		for _, proc := range toStop {
 			if proc.IsRunning() {
-				_ = pm.forceKill(proc)
+				_ = pm.kill(proc) // its StopProcess waits
 			}
 		}
 		<-done
 	}
 
 	for _, proc := range toStop {
-		pm.RemoveByPath(proc.ID, proc.ProjectPath)
+		if pm.isGone(proc) {
+			pm.RemoveByPath(proc.ID, proc.ProjectPath)
+		}
 	}
 
 	errMu.Lock()
