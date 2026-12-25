@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"syscall"
 )
@@ -44,7 +45,9 @@ func processIdentity(pid int) string {
 	return starttime + ":" + uid
 }
 
-// isZombie reports whether /proc says the process is in state Z. On a system
+// isZombie reports whether /proc says the process is in state Z and has no other
+// thread left: one whose main thread has exited shows as Z while the others run on
+// and hold its files and ports. On a system
 // without procfs it conservatively reports false, so callers fall back to their
 // timeout rather than assuming an exit that may not have happened.
 func isZombie(pid int) bool {
@@ -53,9 +56,11 @@ func isZombie(pid int) bool {
 		return false
 	}
 	// The comm field is parenthesized and may contain spaces; state follows it.
-	close := bytes.LastIndexByte(data, ')')
-	if close < 0 || close+2 >= len(data) {
+	fields := bytes.Fields(data[bytes.LastIndexByte(data, ')')+1:])
+	const state, threads = 0, 17
+	if len(fields) <= threads || string(fields[state]) != "Z" {
 		return false
 	}
-	return data[close+2] == 'Z'
+	n, err := strconv.Atoi(string(fields[threads]))
+	return err == nil && n <= 1
 }

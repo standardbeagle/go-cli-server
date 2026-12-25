@@ -134,6 +134,8 @@ type ProcessManager struct {
 	// that window to prove the child cannot run inside it.
 	postSpawnHook     func()
 	shutdownGuardHook func()
+	// reapedHook runs when a process has ended and does not show as ended yet.
+	reapedHook func(*ManagedProcess)
 	// exitGuardHook runs when a process shows as ended but its end is not
 	// recorded yet. Nil in production; a test starts the replacement there.
 	exitGuardHook func(*ManagedProcess)
@@ -251,6 +253,13 @@ func (pm *ProcessManager) RemoveByPath(id, projectPath string) bool {
 		return true
 	}
 	return false
+}
+
+// remove drops proc itself, never another process that has its key by now.
+func (pm *ProcessManager) remove(proc *ManagedProcess) {
+	if pm.processes.CompareAndDelete(processKey(proc.ID, proc.ProjectPath), proc) {
+		pm.activeCount.Add(-1)
+	}
 }
 
 // List returns all managed processes.
@@ -477,94 +486,38 @@ func waitForProcessManagerGroup(ctx context.Context, wg *sync.WaitGroup) error {
 	}
 }
 
-// StopByProjectPath stops all running processes for a specific project path and
-// returns the IDs of those that are gone.
+// StopByProjectPath stops all processes of a project path and returns the IDs of
+// those that are gone. One that survives its kill stays registered.
 func (pm *ProcessManager) StopByProjectPath(ctx context.Context, projectPath string) ([]string, error) {
-	var stopWg sync.WaitGroup
-	var errMu sync.Mutex
-	var errs []error
-	var stoppedIDs []string
+	return pm.stopMatching(ctx, func(proc *ManagedProcess) bool { return proc.ProjectPath == projectPath })
+}
 
+// StopAll stops all processes and removes those that are gone from the registry.
+func (pm *ProcessManager) StopAll(ctx context.Context) error {
+	_, err := pm.stopMatching(ctx, func(*ManagedProcess) bool { return true })
+	return err
+}
+
+// stopMatching stops the processes that match, removes those that are gone and
+// returns their IDs. A process that is still being started is left to its Start.
+func (pm *ProcessManager) stopMatching(ctx context.Context, match func(*ManagedProcess) bool) ([]string, error) {
 	var toStop []*ManagedProcess
-	pm.processes.Range(func(key, value any) bool {
-		proc := value.(*ManagedProcess)
-		if proc.ProjectPath == projectPath {
+	pm.processes.Range(func(_, value any) bool {
+		if proc := value.(*ManagedProcess); match(proc) {
 			toStop = append(toStop, proc)
 		}
 		return true
 	})
 
-	for _, proc := range toStop {
-		if proc.IsRunning() {
-			stopWg.Add(1)
-			go func(p *ManagedProcess) {
-				defer stopWg.Done()
-				if err := pm.StopProcess(ctx, p); err != nil {
-					errMu.Lock()
-					errs = append(errs, err)
-					errMu.Unlock()
-				}
-			}(proc)
-		}
-	}
-
-	done := make(chan struct{})
-	go func() {
-		stopWg.Wait()
-		close(done)
-	}()
-
-	select {
-	case <-done:
-	case <-ctx.Done():
-		for _, proc := range toStop {
-			if proc.IsRunning() {
-				_ = pm.kill(proc) // its StopProcess waits
-			}
-		}
-		<-done
-	}
-
-	for _, proc := range toStop {
-		if pm.isGone(proc) { // one that survived stays, so it can be stopped again
-			pm.RemoveByPath(proc.ID, proc.ProjectPath)
-			stoppedIDs = append(stoppedIDs, proc.ID)
-		}
-	}
-
-	errMu.Lock()
-	joinedErr := errors.Join(errs...)
-	errMu.Unlock()
-	if joinedErr != nil {
-		return stoppedIDs, joinedErr
-	}
-	return stoppedIDs, nil
-}
-
-// StopAll stops all running processes and removes them from the registry.
-func (pm *ProcessManager) StopAll(ctx context.Context) error {
 	var stopWg sync.WaitGroup
-	var errMu sync.Mutex
-	var errs []error
-
-	var toStop []*ManagedProcess
-	pm.processes.Range(func(key, value any) bool {
-		proc := value.(*ManagedProcess)
-		toStop = append(toStop, proc)
-		return true
-	})
-
-	for _, proc := range toStop {
-		if proc.IsRunning() {
+	errs := make([]error, len(toStop))
+	for i, proc := range toStop {
+		if state := proc.State(); state == StateRunning || state == StateStopping {
 			stopWg.Add(1)
-			go func(p *ManagedProcess) {
+			go func() {
 				defer stopWg.Done()
-				if err := pm.StopProcess(ctx, p); err != nil {
-					errMu.Lock()
-					errs = append(errs, err)
-					errMu.Unlock()
-				}
-			}(proc)
+				errs[i] = pm.StopProcess(ctx, proc)
+			}()
 		}
 	}
 
@@ -585,19 +538,14 @@ func (pm *ProcessManager) StopAll(ctx context.Context) error {
 		<-done
 	}
 
+	var gone []string
 	for _, proc := range toStop {
 		if pm.isGone(proc) {
-			pm.RemoveByPath(proc.ID, proc.ProjectPath)
+			pm.remove(proc)
+			gone = append(gone, proc.ID)
 		}
 	}
-
-	errMu.Lock()
-	joinedErr := errors.Join(errs...)
-	errMu.Unlock()
-	if joinedErr != nil {
-		return joinedErr
-	}
-	return nil
+	return gone, errors.Join(errs...)
 }
 
 // WriteStdin writes data to a process's stdin by ID.

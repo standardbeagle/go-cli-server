@@ -6,6 +6,8 @@
 // answers that it is still running. Without it (unprotected/) the stop answered "stopped" 100 ms after
 // the kill, and a restart then ran two copies.
 //
+// It assumes that a process still running is never taken for gone; isZombie has its own test.
+//
 // Test: process/still_running_test.go.
 model "forced-stop"
 fixture "process-running"
