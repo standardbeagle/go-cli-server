@@ -523,7 +523,7 @@ func (pm *ProcessManager) stopMatching(ctx context.Context, match func(*ManagedP
 		}
 	}
 
-	stopWg.Wait() // once ctx is over, each stop goes straight to the kill
+	stopWg.Wait() // once ctx is over, a stop begun here goes straight to the kill
 
 	var gone []string
 	for _, proc := range toStop {
