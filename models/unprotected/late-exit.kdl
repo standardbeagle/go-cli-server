@@ -1,0 +1,48 @@
+// UNPROTECTED VARIANT of ../late-exit.kdl: a late end clears the record whoever it describes. Must break
+// `live-is-recorded`: end old, spawn, recordStart, clear old.
+model "unprotected-late-exit"
+fixture "process-running"
+
+actor "manager" role="manager"
+
+machine "Record" {
+    state "Old" initial=#true observe="the record describes the first process"
+    state "New" terminal=#true observe="the record describes the replacement"
+    state "Empty" terminal=#true observe="there is no record"
+    instance "record"
+}
+
+machine "Proc" {
+    state "Unspawned" terminal=#true observe="not started"
+    state "Spawned" observe="runs, its start is not recorded yet"
+    state "Live" terminal=#true observe="runs, its start is recorded"
+    state "Ended" observe="shows as ended, its end is not recorded yet"
+    state "Gone" terminal=#true observe="its end is recorded"
+    instance "old" initial="Live"
+    instance "new" initial="Unspawned"
+
+    action "end" environment=#true description="the process ends and shows as ended" {
+        move from="Live" to="Ended"
+        roles "manager"
+    }
+    action "spawn" environment=#true description="StartOrReuse finds the first process ended and starts the replacement" {
+        move from="Unspawned" to="Spawned"
+        roles "manager"
+        requires "old in (Ended, Gone)" bound=#true
+    }
+    action "recordStart" environment=#true {
+        move from="Spawned" to="Live"
+        roles "manager"
+        effect instance="record" from="Old" to="New"
+        effect instance="record" from="Empty" to="New"
+    }
+    action "clear" environment=#true description="recordExit: clears the record" {
+        move from="Ended" to="Gone"
+        roles "manager"
+        effect instance="record" from="Old" to="Empty"
+        effect instance="record" from="New" to="Empty"
+    }
+}
+
+invariant "live-is-recorded" "(old is Live => record is Old) and (new is Live => record is New)"
+invariant "nothing-left" "(old is Gone and new is Gone) => record is Empty"
