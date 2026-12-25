@@ -487,19 +487,21 @@ func waitForProcessManagerGroup(ctx context.Context, wg *sync.WaitGroup) error {
 }
 
 // StopByProjectPath stops all processes of a project path and returns the IDs of
-// those that are gone. One that survives its kill stays registered.
+// those that are gone. One that survives its kill stays registered, and one that
+// is still being started is left alone.
 func (pm *ProcessManager) StopByProjectPath(ctx context.Context, projectPath string) ([]string, error) {
 	return pm.stopMatching(ctx, func(proc *ManagedProcess) bool { return proc.ProjectPath == projectPath })
 }
 
 // StopAll stops all processes and removes those that are gone from the registry.
+// One that is still being started is left alone.
 func (pm *ProcessManager) StopAll(ctx context.Context) error {
 	_, err := pm.stopMatching(ctx, func(*ManagedProcess) bool { return true })
 	return err
 }
 
 // stopMatching stops the processes that match, removes those that are gone and
-// returns their IDs. A process that is still being started is left to its Start.
+// returns their IDs.
 func (pm *ProcessManager) stopMatching(ctx context.Context, match func(*ManagedProcess) bool) ([]string, error) {
 	var toStop []*ManagedProcess
 	pm.processes.Range(func(_, value any) bool {
@@ -521,22 +523,7 @@ func (pm *ProcessManager) stopMatching(ctx context.Context, match func(*ManagedP
 		}
 	}
 
-	done := make(chan struct{})
-	go func() {
-		stopWg.Wait()
-		close(done)
-	}()
-
-	select {
-	case <-done:
-	case <-ctx.Done():
-		for _, proc := range toStop {
-			if proc.IsRunning() {
-				_ = pm.kill(proc) // its StopProcess waits
-			}
-		}
-		<-done
-	}
+	stopWg.Wait() // once ctx is over, each stop goes straight to the kill
 
 	var gone []string
 	for _, proc := range toStop {

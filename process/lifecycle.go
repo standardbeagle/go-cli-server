@@ -403,13 +403,11 @@ func (pm *ProcessManager) snapshotDescendants(proc *ManagedProcess) {
 
 // StopProcess terminates the given process.
 func (pm *ProcessManager) StopProcess(ctx context.Context, proc *ManagedProcess) error {
-	state := proc.State()
-	if state == StateStopped || state == StateFailed {
-		return nil
-	}
-
 	if !proc.CompareAndSwapState(StateRunning, StateStopping) {
-		if proc.State() == StateStopping {
+		switch proc.State() {
+		case StateStopped, StateFailed:
+			return nil
+		case StateStopping:
 			return pm.waitForStop(ctx, proc)
 		}
 		return fmt.Errorf("%w: cannot stop process %s (state: %s)",
@@ -498,6 +496,9 @@ func (pm *ProcessManager) waitUntilGone(ctx context.Context, proc *ManagedProces
 				return nil
 			}
 		case <-expired:
+			if pm.isGone(proc) {
+				return nil
+			}
 			return fmt.Errorf("process %s (pid %d) is %w; it is probably stuck in a system call, "+
 				"such as one to a disk or network drive that does not answer", proc.ID, proc.PID(), ErrStillRunning)
 		}
@@ -510,10 +511,11 @@ func (pm *ProcessManager) isGone(proc *ManagedProcess) bool {
 	case <-proc.done:
 		return true
 	default:
-		if proc.PID() == 0 {
-			return proc.State() != StateStarting
+		if proc.State() == StateStarting { // before the pid: Start sets both
+			return false
 		}
-		return pm.released(proc.PID())
+		pid := proc.PID()
+		return pid <= 0 || pm.released(pid)
 	}
 }
 

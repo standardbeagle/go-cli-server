@@ -18,7 +18,9 @@ func TestStop_SaysWhenAProcessSurvivesItsKill(t *testing.T) {
 	die := make(chan struct{})
 	pm.reapedHook = func(*ManagedProcess) { <-die }
 	pm.released = func(int) bool { return false }
+	waits := 0
 	pm.after = func(time.Duration) <-chan time.Time {
+		waits++
 		expired := make(chan time.Time, 1)
 		expired <- time.Time{}
 		return expired
@@ -34,8 +36,9 @@ func TestStop_SaysWhenAProcessSurvivesItsKill(t *testing.T) {
 	if err := pm.StopProcess(noPatience, proc); !errors.Is(err, ErrStillRunning) {
 		t.Errorf("the stop that killed it: %v; want ErrStillRunning", err)
 	}
-	if err := pm.StopProcess(ctx, proc); !errors.Is(err, ErrStillRunning) {
-		t.Errorf("a second stop: %v; want ErrStillRunning", err)
+	waits = 0
+	if err := pm.StopProcess(ctx, proc); !errors.Is(err, ErrStillRunning) || waits != 2 {
+		t.Errorf("a second stop: %v after %d waits; want ErrStillRunning after 2, one for the first stop and one for its own kill", err, waits)
 	}
 	if _, err := pm.StartOrReuse(ctx, cfg); !errors.Is(err, ErrStillRunning) {
 		t.Errorf("starting its replacement: %v; want ErrStillRunning", err)
