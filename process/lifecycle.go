@@ -79,9 +79,11 @@ func (pm *ProcessManager) Start(ctx context.Context, proc *ManagedProcess) error
 	// is reaped the /proc PPID chain is gone and grandchildren (e.g. dotnet
 	// watch → app) would be un-findable, left orphaned holding ports.
 	// Give the tree kill time to find new descendants before os/exec kills
-	// just the root and breaks that chain.
+	// just the root and breaks that chain. No more than that: WaitDelay is also
+	// how long a program that ended by itself counts as running while a
+	// descendant holds its output.
 	grace := pm.gracefulTimeout()
-	proc.cmd.WaitDelay = grace + killTimeout
+	proc.cmd.WaitDelay = grace + time.Second
 	proc.cmd.Cancel = func() error {
 		if !proc.stopAsked.CompareAndSwap(false, true) {
 			return nil // a stop has asked already; a second signal would end the clean-up
