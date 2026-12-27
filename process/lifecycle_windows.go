@@ -206,14 +206,16 @@ func (pm *ProcessManager) signalProcess(proc *ManagedProcess, sig syscall.Signal
 	if sig == syscall.SIGKILL {
 		// Force: terminate the whole job-object tree (children cascade), else kill
 		// the bare process, through the handle os/exec holds: it never names
-		// another process, and says so once it is released.
+		// another process. Wait releases it when the process has ended, and Kill
+		// answers EINVAL from then on.
 		if proc.job.terminate() {
 			return nil
 		}
-		if err := proc.cmd.Process.Kill(); !errors.Is(err, os.ErrProcessDone) {
-			return err
+		err := proc.cmd.Process.Kill()
+		if errors.Is(err, os.ErrProcessDone) || errors.Is(err, syscall.EINVAL) {
+			return nil
 		}
-		return nil
+		return err
 	}
 
 	// Graceful (SIGTERM): deliver CTRL_BREAK to the child's process group so it can
