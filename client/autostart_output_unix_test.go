@@ -27,7 +27,7 @@ func failingHub(t *testing.T, body string) string {
 func connectFailing(t *testing.T, hub, outputPath string) (string, error) {
 	t.Helper()
 	cfg := AutoStartConfig{
-		SocketPath:    filepath.Join(t.TempDir(), "hub.sock"),
+		SocketPath:    filepath.Join(shortSocketDir(t), "hub.sock"),
 		HubPath:       hub,
 		HubArgs:       []string{"x"},
 		StartTimeout:  3 * time.Second,
@@ -38,6 +38,9 @@ func connectFailing(t *testing.T, hub, outputPath string) (string, error) {
 	err := NewAutoStartConn(cfg).Connect()
 	if err == nil {
 		t.Fatal("Connect succeeded against a hub that never listens")
+	}
+	if !strings.HasPrefix(err.Error(), "max retries exceeded waiting for hub") {
+		t.Fatalf("Connect did not wait for the hub: %v", err)
 	}
 	return cfg.SocketPath, err
 }
@@ -73,7 +76,7 @@ echo "LAST-LINE-MARKER" >&2`)
 		t.Errorf("error is %d bytes; the quoted output should be bounded to %d", len(msg), StartupOutputTail)
 	}
 	if !strings.Contains(msg, ":\n...") {
-		t.Errorf("a cut tail should be marked: %q", msg[:200])
+		t.Errorf("a cut tail should be marked: %q", msg[:min(len(msg), 200)])
 	}
 }
 

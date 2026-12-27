@@ -14,11 +14,7 @@ import (
 // A temp cleaner deletes a running hub's socket. The hub must become reachable
 // again, keep the clients it had, and still stop cleanly.
 func TestHubRestoresADeletedSocket(t *testing.T) {
-	dir, err := os.MkdirTemp("", "gcs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	dir := shortSocketDir(t)
 	cfg := DefaultConfig()
 	cfg.SocketPath = filepath.Join(dir, "h.sock")
 	cfg.SocketCheckInterval = 10 * time.Millisecond

@@ -50,7 +50,7 @@ func TestAutoStartBootLock(t *testing.T) {
 	}
 
 	t.Setenv("GO_TEST_BOOT_DAEMON", "1")
-	path := filepath.Join(t.TempDir(), "hub")
+	path := filepath.Join(shortSocketDir(t), "hub")
 	control, err := net.ListenUnix("unix", &net.UnixAddr{Name: path + ".ctl", Net: "unix"})
 	if err != nil {
 		t.Fatal(err)

@@ -97,7 +97,7 @@ func TestSubprocessConn_CloseIdempotent(t *testing.T) {
 // after being stopped — the lifecycle context must be recreated rather than left
 // cancelled (which previously left a "started" subprocess permanently dead).
 func TestManagedSubprocess_StopStartCycle(t *testing.T) {
-	sockPath := filepath.Join(t.TempDir(), "pong.sock")
+	sockPath := filepath.Join(shortSocketDir(t), "pong.sock")
 	srv := startPongServer(t, sockPath)
 	defer srv.stop()
 
@@ -142,7 +142,7 @@ func TestManagedSubprocess_StopStartCycle(t *testing.T) {
 // TestManagedSubprocess_AutoRestart verifies triggerAutoRestart from a Running
 // state actually reconnects instead of permanently bricking the subprocess.
 func TestManagedSubprocess_AutoRestart(t *testing.T) {
-	sockPath := filepath.Join(t.TempDir(), "pong.sock")
+	sockPath := filepath.Join(shortSocketDir(t), "pong.sock")
 	srv := startPongServer(t, sockPath)
 	defer srv.stop()
 

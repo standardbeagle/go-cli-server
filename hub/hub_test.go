@@ -70,7 +70,7 @@ func TestHubCustomCommandDoesNotMutateDefaultProtocolRegistry(t *testing.T) {
 // TestNew verifies hub creation.
 func TestNew(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.SocketPath = filepath.Join(t.TempDir(), "test.sock")
+	cfg.SocketPath = filepath.Join(shortSocketDir(t), "test.sock")
 
 	h := New(cfg)
 	if h == nil {
@@ -92,7 +92,7 @@ func TestNew(t *testing.T) {
 func TestNewWithProcessMgmtDisabled(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.EnableProcessMgmt = false
-	cfg.SocketPath = filepath.Join(t.TempDir(), "test.sock")
+	cfg.SocketPath = filepath.Join(shortSocketDir(t), "test.sock")
 
 	h := New(cfg)
 	if h == nil {
@@ -158,7 +158,7 @@ func TestSubprocessRouter(t *testing.T) {
 
 // TestStartAndStop verifies hub start and stop.
 func TestStartAndStop(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "hub.sock")
 
 	cfg := DefaultConfig()
@@ -198,7 +198,7 @@ func TestStartAndStop(t *testing.T) {
 // TestStopIdempotent verifies Stop can be called multiple times.
 func TestStopIdempotent(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.SocketPath = filepath.Join(t.TempDir(), "hub.sock")
+	cfg.SocketPath = filepath.Join(shortSocketDir(t), "hub.sock")
 	cfg.EnableProcessMgmt = false
 
 	h := New(cfg)
@@ -221,7 +221,7 @@ func TestStopIdempotent(t *testing.T) {
 // TestClientCount verifies client counting.
 func TestClientCount(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.SocketPath = filepath.Join(t.TempDir(), "hub.sock")
+	cfg.SocketPath = filepath.Join(shortSocketDir(t), "hub.sock")
 	cfg.EnableProcessMgmt = false
 
 	h := New(cfg)
@@ -241,7 +241,7 @@ func TestClientCount(t *testing.T) {
 // TestStartTimeTracked verifies start time is tracked (tested via INFO command).
 func TestStartTimeTracked(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.SocketPath = filepath.Join(t.TempDir(), "hub.sock")
+	cfg.SocketPath = filepath.Join(shortSocketDir(t), "hub.sock")
 	cfg.EnableProcessMgmt = false
 
 	h := New(cfg)
@@ -314,7 +314,7 @@ func TestRegisterCommand(t *testing.T) {
 func TestInfoCommand(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Version = "2.0.0"
-	cfg.SocketPath = filepath.Join(t.TempDir(), "hub.sock")
+	cfg.SocketPath = filepath.Join(shortSocketDir(t), "hub.sock")
 	cfg.EnableProcessMgmt = false
 
 	h := New(cfg)
@@ -356,7 +356,7 @@ func TestInfoCommand(t *testing.T) {
 
 // TestWithRealClient tests connecting a real client.
 func TestWithRealClient(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "hub.sock")
 
 	cfg := DefaultConfig()
@@ -422,7 +422,7 @@ func TestWithRealClient(t *testing.T) {
 
 // TestMaxClients verifies client limit enforcement.
 func TestMaxClients(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "hub.sock")
 
 	cfg := DefaultConfig()
@@ -459,7 +459,7 @@ func TestMaxClients(t *testing.T) {
 
 // TestConcurrentClients tests multiple concurrent clients.
 func TestConcurrentClients(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "hub.sock")
 
 	cfg := DefaultConfig()
@@ -585,7 +585,7 @@ func TestBuiltinCommandsWithoutProcessMgmt(t *testing.T) {
 // TestWait verifies Wait channel is closed on shutdown.
 func TestWait(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.SocketPath = filepath.Join(t.TempDir(), "hub.sock")
+	cfg.SocketPath = filepath.Join(shortSocketDir(t), "hub.sock")
 	cfg.EnableProcessMgmt = false
 
 	h := New(cfg)
@@ -614,7 +614,7 @@ func TestWait(t *testing.T) {
 // TestIsShuttingDown verifies shutdown state tracking.
 func TestIsShuttingDown(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.SocketPath = filepath.Join(t.TempDir(), "hub.sock")
+	cfg.SocketPath = filepath.Join(shortSocketDir(t), "hub.sock")
 	cfg.EnableProcessMgmt = false
 
 	h := New(cfg)
@@ -652,7 +652,7 @@ func TestSessionRegistry(t *testing.T) {
 
 // BenchmarkPing measures PING command performance.
 func BenchmarkPing(b *testing.B) {
-	tmpDir := b.TempDir()
+	tmpDir := shortSocketDir(b)
 	sockPath := filepath.Join(tmpDir, "hub.sock")
 
 	cfg := DefaultConfig()
@@ -691,7 +691,7 @@ func BenchmarkPing(b *testing.B) {
 
 // TestProcListEmpty tests PROC LIST with no processes.
 func TestProcListEmpty(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "hub.sock")
 
 	cfg := DefaultConfig()
@@ -734,7 +734,7 @@ func TestProcListEmpty(t *testing.T) {
 
 // TestProcStatusNotFound tests PROC STATUS with non-existent process.
 func TestProcStatusNotFound(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "hub.sock")
 
 	cfg := DefaultConfig()
@@ -778,7 +778,7 @@ func TestProcStatusNotFound(t *testing.T) {
 
 // TestProcStopNotFound tests PROC STOP with non-existent process.
 func TestProcStopNotFound(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "hub.sock")
 
 	cfg := DefaultConfig()
@@ -828,7 +828,7 @@ func TestProcStopNotFound(t *testing.T) {
 
 // TestProcOutputNotFound tests PROC OUTPUT with non-existent process.
 func TestProcOutputNotFound(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "hub.sock")
 
 	cfg := DefaultConfig()
@@ -872,7 +872,7 @@ func TestProcOutputNotFound(t *testing.T) {
 
 // TestProcInvalidSubcommand tests PROC with invalid subcommand.
 func TestProcInvalidSubcommand(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "hub.sock")
 
 	cfg := DefaultConfig()
@@ -916,7 +916,7 @@ func TestProcInvalidSubcommand(t *testing.T) {
 
 // TestProcNoSubcommand tests PROC without subcommand.
 func TestProcNoSubcommand(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "hub.sock")
 
 	cfg := DefaultConfig()
@@ -964,7 +964,7 @@ func TestProcNoSubcommand(t *testing.T) {
 
 // TestSessionList tests SESSION LIST command.
 func TestSessionList(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "hub.sock")
 
 	cfg := DefaultConfig()
@@ -1008,7 +1008,7 @@ func TestSessionList(t *testing.T) {
 
 // TestSessionRegisterAndGet tests SESSION REGISTER and GET commands.
 func TestSessionRegisterAndGet(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "hub.sock")
 
 	cfg := DefaultConfig()
@@ -1079,7 +1079,7 @@ func TestSessionRegisterAndGet(t *testing.T) {
 
 // TestSessionGetNotFound tests SESSION GET with non-existent session.
 func TestSessionGetNotFound(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "hub.sock")
 
 	cfg := DefaultConfig()
@@ -1124,7 +1124,7 @@ func TestSessionGetNotFound(t *testing.T) {
 
 // TestSessionHeartbeat tests SESSION HEARTBEAT command.
 func TestSessionHeartbeat(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "hub.sock")
 
 	cfg := DefaultConfig()
@@ -1174,7 +1174,7 @@ func TestSessionHeartbeat(t *testing.T) {
 
 // TestSessionUnregister tests SESSION UNREGISTER command.
 func TestSessionUnregister(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "hub.sock")
 
 	cfg := DefaultConfig()
@@ -1224,7 +1224,7 @@ func TestSessionUnregister(t *testing.T) {
 
 // TestSessionNoSubcommand tests SESSION without subcommand.
 func TestSessionNoSubcommand(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "hub.sock")
 
 	cfg := DefaultConfig()
@@ -1273,7 +1273,7 @@ func TestSessionNoSubcommand(t *testing.T) {
 
 // TestUnknownCommand tests handling of unknown commands.
 func TestUnknownCommand(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "hub.sock")
 
 	cfg := DefaultConfig()

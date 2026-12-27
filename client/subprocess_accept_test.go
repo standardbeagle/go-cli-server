@@ -62,7 +62,7 @@ func TestAcceptLoop_BackoffAbandonedOnShutdown(t *testing.T) {
 
 // A closed listener still terminates the loop, shutdown channel or not.
 func TestAcceptLoop_ClosedListenerExits(t *testing.T) {
-	dir := t.TempDir()
+	dir := shortSocketDir(t)
 	ln, err := net.Listen("unix", dir+"/s.sock")
 	if err != nil {
 		t.Fatal(err)

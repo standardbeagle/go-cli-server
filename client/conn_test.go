@@ -132,7 +132,7 @@ func TestEnsureConnectedAfterClose(t *testing.T) {
 
 // TestWithRealSocket tests with an actual socket.
 func TestWithRealSocket(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "test.sock")
 
 	// Create a mock server
@@ -259,7 +259,7 @@ func handleMockConnection(conn net.Conn) {
 
 // TestRequestBuilder tests the request builder pattern.
 func TestRequestBuilder(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "builder.sock")
 
 	listener, err := hubsocket.Listen("unix", sockPath)
@@ -419,7 +419,7 @@ func TestRequestBuilder(t *testing.T) {
 
 // TestConcurrentRequests tests thread safety of the connection.
 func TestConcurrentRequests(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "concurrent.sock")
 
 	listener, err := hubsocket.Listen("unix", sockPath)
@@ -584,7 +584,7 @@ func (m *mockConn) SetWriteDeadline(t time.Time) error { return nil }
 
 // BenchmarkPing measures ping performance.
 func BenchmarkPing(b *testing.B) {
-	tmpDir := b.TempDir()
+	tmpDir := shortSocketDir(b)
 	sockPath := filepath.Join(tmpDir, "bench.sock")
 
 	listener, err := hubsocket.Listen("unix", sockPath)
@@ -616,7 +616,7 @@ func BenchmarkPing(b *testing.B) {
 
 // BenchmarkJSONRequest measures JSON request performance.
 func BenchmarkJSONRequest(b *testing.B) {
-	tmpDir := b.TempDir()
+	tmpDir := shortSocketDir(b)
 	sockPath := filepath.Join(tmpDir, "bench.sock")
 
 	listener, err := hubsocket.Listen("unix", sockPath)
