@@ -14,7 +14,7 @@ import (
 	"github.com/standardbeagle/go-cli-server/socket"
 )
 
-var errStartupLockHeld = errors.New("startup lock held")
+var errStartupLockHeld = errors.New("startup lock held by another process")
 
 // AutoStartConfig holds configuration for auto-starting the hub.
 type AutoStartConfig struct {
@@ -345,7 +345,8 @@ func isGoTestBinary(path string) bool {
 }
 
 // acquireStartupLock attempts to acquire an exclusive lock for hub startup.
-// Returns the lock file handle on success, or error if lock is held by another process.
+// Returns the lock file handle on success, or errStartupLockHeld if another
+// process holds the lock.
 func acquireStartupLock(lockPath string) (*os.File, error) {
 	if err := os.MkdirAll(filepath.Dir(lockPath), 0o700); err != nil {
 		return nil, err
@@ -356,9 +357,6 @@ func acquireStartupLock(lockPath string) (*os.File, error) {
 	}
 	if err := lockStartupFile(f); err != nil {
 		f.Close()
-		if errors.Is(err, errStartupLockHeld) {
-			return nil, fmt.Errorf("startup lock held by another process")
-		}
 		return nil, err
 	}
 
