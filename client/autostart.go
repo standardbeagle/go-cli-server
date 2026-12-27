@@ -114,7 +114,10 @@ func (c *AutoStartConn) ConnectContext(ctx context.Context) error {
 
 	// Start the hub
 	c.waitStart = time.Now()
-	if err := c.startHub(); err != nil {
+	lockPath := c.config.SocketPath + ".startup.lock"
+	lockFile, err := c.startHub(lockPath)
+	defer releaseStartupLock(lockFile, lockPath)
+	if err != nil {
 		return fmt.Errorf("failed to start hub: %w", err)
 	}
 
@@ -122,24 +125,23 @@ func (c *AutoStartConn) ConnectContext(ctx context.Context) error {
 	return c.waitForHub(ctx)
 }
 
-// startHub starts the hub process in the background.
-func (c *AutoStartConn) startHub() error {
+// startHub returns the startup lock even on error. The caller holds it
+// through waitForHub so another client cannot clean up the booting daemon.
+func (c *AutoStartConn) startHub(lockPath string) (*os.File, error) {
 	// Acquire startup lock to prevent race conditions when multiple clients
 	// try to start the hub simultaneously
-	lockPath := c.config.SocketPath + ".startup.lock"
 	lockFile, err := acquireStartupLock(lockPath)
 	if err != nil {
 		if errors.Is(err, errStartupLockHeld) {
 			// Another process is starting the hub; wait for it below.
-			return nil
+			return nil, nil
 		}
-		return err
+		return nil, err
 	}
-	defer releaseStartupLock(lockFile, lockPath)
 
 	// Double-check: hub might have started while we were acquiring the lock
 	if socket.IsRunning(c.config.SocketPath) {
-		return nil
+		return lockFile, nil
 	}
 
 	// First, aggressively clean up any zombie hub processes
@@ -151,7 +153,7 @@ func (c *AutoStartConn) startHub() error {
 		// This avoids self-exec restrictions in sandboxed environments
 		selfPath, err := os.Executable()
 		if err != nil {
-			return fmt.Errorf("failed to get executable path: %w", err)
+			return lockFile, fmt.Errorf("failed to get executable path: %w", err)
 		}
 
 		// Try the dedicated daemon binary first (e.g., myapp-daemon)
@@ -170,7 +172,7 @@ func (c *AutoStartConn) startHub() error {
 			// Callers in test context should set HubPath explicitly or
 			// ensure an in-process hub is already listening on SocketPath
 			// before calling Connect().
-			return fmt.Errorf("refusing to self-spawn test binary %q: set AutoStartConfig.HubPath or ensure an in-process hub is listening on %s before calling Connect()", selfPath, c.config.SocketPath)
+			return lockFile, fmt.Errorf("refusing to self-spawn test binary %q: set AutoStartConfig.HubPath or ensure an in-process hub is listening on %s before calling Connect()", selfPath, c.config.SocketPath)
 		} else {
 			// Fall back to self-exec if daemon binary not found
 			execPath = selfPath
@@ -210,7 +212,7 @@ func (c *AutoStartConn) startHub() error {
 		out.Close() // the hub has its own descriptor now
 	}
 	if err != nil {
-		return fmt.Errorf("failed to start hub process: %w", err)
+		return lockFile, fmt.Errorf("failed to start hub process: %w", err)
 	}
 
 	// Don't wait for hub (it runs in background), but note if it exits so
@@ -223,7 +225,7 @@ func (c *AutoStartConn) startHub() error {
 		close(exited)
 	}()
 
-	return nil
+	return lockFile, nil
 }
 
 // outputPath is where the hub's output goes, or "" to discard it.
