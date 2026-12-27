@@ -27,7 +27,7 @@ func TestStartupLockSurvivesConcurrentRemoval(t *testing.T) {
 					continue
 				}
 				if err != nil {
-					t.Errorf("acquireStartupLock() error = %v (%#v)", err, errors.Unwrap(err))
+					t.Errorf("acquireStartupLock() error = %v", err)
 					return
 				}
 				acquired.Add(1)
@@ -42,5 +42,18 @@ func TestStartupLockSurvivesConcurrentRemoval(t *testing.T) {
 	wg.Wait()
 	if acquired.Load() == 0 {
 		t.Error("no client ever got the lock")
+	}
+}
+
+// Only a refusal that passes is waited out: one that lasts is reported.
+func TestStartupLockReportsALastingRefusal(t *testing.T) {
+	lockPath := t.TempDir() // a directory cannot be opened as the lock file
+	f, err := acquireStartupLock(lockPath)
+	if err == nil {
+		releaseStartupLock(f, lockPath)
+		t.Fatal("acquireStartupLock() succeeded on a directory")
+	}
+	if errors.Is(err, errStartupLockHeld) {
+		t.Fatalf("acquireStartupLock() error = %v, want the refusal itself", err)
 	}
 }

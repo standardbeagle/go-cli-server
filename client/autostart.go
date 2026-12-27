@@ -353,7 +353,7 @@ func acquireStartupLock(lockPath string) (*os.File, error) {
 	if err := os.MkdirAll(filepath.Dir(lockPath), 0o700); err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0600)
+	f, err := openStartupFile(lockPath)
 	if err != nil {
 		return nil, err
 	}
