@@ -77,9 +77,11 @@ func (pm *ProcessManager) Start(ctx context.Context, proc *ManagedProcess) error
 	// stop instead of the exec default (immediate SIGKILL of the root only). The
 	// hook snapshots the descendant tree while it is still intact — after the root
 	// is reaped the /proc PPID chain is gone and grandchildren (e.g. dotnet
-	// watch → app) would be un-findable, left orphaned holding ports. WaitDelay
-	// then escalates to SIGKILL if the group does not exit in time.
-	proc.cmd.WaitDelay = pm.gracefulTimeout()
+	// watch → app) would be un-findable, left orphaned holding ports.
+	// Give the tree kill time to find new descendants before os/exec kills
+	// just the root and breaks that chain.
+	grace := pm.gracefulTimeout()
+	proc.cmd.WaitDelay = grace + killTimeout
 	proc.cmd.Cancel = func() error {
 		if !proc.stopAsked.CompareAndSwap(false, true) {
 			return nil // a stop has asked already; a second signal would end the clean-up
@@ -90,6 +92,17 @@ func (pm *ProcessManager) Start(ctx context.Context, proc *ManagedProcess) error
 			if err != nil {
 				proc.stopAsked.Store(false) // it was not: a stop tries again
 			}
+			timer := time.NewTimer(grace)
+			go func() {
+				defer timer.Stop()
+				select {
+				case <-proc.done:
+				case <-timer.C:
+					if !pm.isGone(proc) {
+						_ = pm.signalProcess(proc, syscall.SIGKILL)
+					}
+				}
+			}()
 			return err
 		}
 		return nil
