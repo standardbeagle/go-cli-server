@@ -1,0 +1,61 @@
+// UNPROTECTED VARIANT of ../stop-pid-reuse.kdl: the stop as it was, signalling whatever has the pid.
+// Must break `strangers-live`: exits, leaves, reused, signalStranger.
+model "unprotected-stop-pid-reuse"
+fixture "program-running"
+
+actor "manager" role="manager"
+
+machine "Pid" {
+    state "Program" initial=#true observe="P is the program"
+    state "Free" terminal=#true observe="the program is reaped and nobody has P"
+    state "Stranger" terminal=#true observe="P is an unrelated process"
+    state "StrangerSignalled" terminal=#true observe="an unrelated process got the stop"
+    instance "p"
+    action "exits" environment=#true description="the program ends and Wait reaps it" {
+        move from="Program" to="Free"
+        roles "manager"
+    }
+    action "reused" environment=#true description="the system gives P out again: no group has its number" {
+        move from="Free" to="Stranger"
+        roles "manager"
+        requires "group is Empty" bound=#true
+    }
+}
+
+machine "Group" {
+    state "Alive" initial=#true observe="a child of the program runs in its process group"
+    state "Empty" terminal=#true observe="nothing runs in the group"
+    instance "group"
+    action "leaves" environment=#true description="the child ends by itself" {
+        move from="Alive" to="Empty"
+        roles "manager"
+    }
+}
+
+machine "Stop" {
+    state "Waiting" initial=#true observe="no stop yet"
+    state "Done" terminal=#true observe="the stop has signalled what it may"
+    instance "stop"
+    action "signalProgram" environment=#true description="P has the identity from the spawn" {
+        move from="Waiting" to="Done"
+        roles "manager"
+        requires "p is Program" bound=#true
+        effect instance="p" from="Program" to="Free"
+        effect instance="group" from="Alive" to="Empty"
+    }
+    action "signalGroup" environment=#true description="nobody has P: what is left of the group gets it" {
+        move from="Waiting" to="Done"
+        roles "manager"
+        requires "p is Free" bound=#true
+        effect instance="group" from="Alive" to="Empty"
+    }
+    action "signalStranger" environment=#true description="P is alive" {
+        move from="Waiting" to="Done"
+        roles "manager"
+        requires "p is Stranger" bound=#true
+        effect instance="p" from="Stranger" to="StrangerSignalled"
+    }
+}
+
+invariant "strangers-live" "count(Pid, StrangerSignalled) == 0"
+invariant "stop-reaches-the-group" "stop is Done => group is Empty"

@@ -114,7 +114,7 @@ wait`,
 				waitUntil(t, "the clean-up command", func() bool { return printed(proc, "cleaning") == 1 })
 			}
 
-			if err := pm.signalProcessGroup(proc.PID(), syscall.SIGTERM); err != nil {
+			if err := pm.signalProcess(proc, syscall.SIGTERM); err != nil {
 				t.Fatal(err)
 			}
 			finishCleanUp(t, proc, release)
@@ -201,7 +201,7 @@ while [ ! -e "$0.end" ]; do sleep 0.05; done`, release)
 		})
 	}
 
-	if err := pm.signalProcessGroup(proc.PID(), syscall.SIGTERM); err != nil {
+	if err := pm.signalProcess(proc, syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
 	// A shell reports the signals it got before it goes on.
@@ -231,7 +231,7 @@ setsid sh -c 'trap "echo escaped-asked; exit 0" TERM; echo ready; while :; do sl
 while [ ! -e "$0" ]; do sleep 0.05; done`, filepath.Join(t.TempDir(), "release"))
 	waitUntil(t, "the descendant", func() bool { return printed(proc, "ready") == 1 })
 
-	if err := pm.signalProcessGroup(proc.PID(), syscall.SIGTERM); err != nil {
+	if err := pm.signalProcess(proc, syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
 	waitUntil(t, "the descendant to be asked", func() bool { return printed(proc, "escaped-asked") == 1 })

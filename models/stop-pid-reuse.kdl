@@ -1,0 +1,72 @@
+// A stop, a time limit or the clean-up for a program that may be gone (process/lifecycle.go StopProcess,
+// waitForProcess). exec.Cmd.Wait reaps the program and then waits, for up to WaitDelay, for whoever
+// holds its output. The manager still counts it as running then, and the system may give its pid P to a
+// stranger.
+//
+// The protection is the identity captured at the spawn: whoever has P now gets a signal only if it is
+// still the program. On Windows the clean-up also goes by the job the process record holds, not by P.
+// Without it (unprotected/) the stop signals whatever has P.
+//
+// Check and signal are one step here. On Unix a signal names a pid, so the check sits right before it
+// and a reuse in between is not excluded. An identity that could not be read is left out: the stop then
+// signals P, because a program that cannot be stopped is the likelier fault.
+//
+// Tests: process/pid_reuse_unix_test.go, process/pid_reuse_windows_test.go.
+model "stop-pid-reuse"
+fixture "program-running"
+
+actor "manager" role="manager"
+
+machine "Pid" {
+    state "Program" initial=#true observe="P is the program"
+    state "Free" terminal=#true observe="the program is reaped and nobody has P"
+    state "Stranger" terminal=#true observe="P is an unrelated process"
+    state "StrangerSignalled" terminal=#true observe="an unrelated process got the stop"
+    instance "p"
+    action "exits" environment=#true description="the program ends and Wait reaps it" {
+        move from="Program" to="Free"
+        roles "manager"
+    }
+    action "reused" environment=#true description="the system gives P out again: no group has its number" {
+        move from="Free" to="Stranger"
+        roles "manager"
+        requires "group is Empty" bound=#true
+    }
+}
+
+machine "Group" {
+    state "Alive" initial=#true observe="a child of the program runs in its process group"
+    state "Empty" terminal=#true observe="nothing runs in the group"
+    instance "group"
+    action "leaves" environment=#true description="the child ends by itself" {
+        move from="Alive" to="Empty"
+        roles "manager"
+    }
+}
+
+machine "Stop" {
+    state "Waiting" initial=#true observe="no stop yet"
+    state "Done" terminal=#true observe="the stop has signalled what it may"
+    instance "stop"
+    action "signalProgram" environment=#true description="P has the identity from the spawn" {
+        move from="Waiting" to="Done"
+        roles "manager"
+        requires "p is Program" bound=#true
+        effect instance="p" from="Program" to="Free"
+        effect instance="group" from="Alive" to="Empty"
+    }
+    action "signalGroup" environment=#true description="nobody has P: what is left of the group gets it" {
+        move from="Waiting" to="Done"
+        roles "manager"
+        requires "p is Free" bound=#true
+        effect instance="group" from="Alive" to="Empty"
+    }
+    action "spare" environment=#true description="another process has P" {
+        move from="Waiting" to="Done"
+        roles "manager"
+        requires "p is Stranger" bound=#true
+    }
+}
+
+invariant "strangers-live" "count(Pid, StrangerSignalled) == 0"
+invariant "stop-reaches-the-group" "stop is Done => group is Empty"
