@@ -424,6 +424,9 @@ func (pm *ProcessManager) snapshotDescendants(proc *ManagedProcess) {
 // StopProcess terminates the given process.
 func (pm *ProcessManager) StopProcess(ctx context.Context, proc *ManagedProcess) error {
 	if !proc.CompareAndSwapState(StateRunning, StateStopping) {
+		if pm.stopRetryHook != nil {
+			pm.stopRetryHook()
+		}
 		switch proc.State() {
 		case StateStopped, StateFailed:
 			return nil

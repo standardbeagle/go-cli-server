@@ -138,6 +138,7 @@ type ProcessManager struct {
 	// exitGuardHook runs when a process shows as ended but its end is not
 	// recorded yet. Nil in production; a test starts the replacement there.
 	exitGuardHook func(*ManagedProcess)
+	stopRetryHook func()
 	// groupAskedHook runs in a graceful stop on Unix, when the process group has
 	// got the signal and its descendants outside the group have not.
 	groupAskedHook func()
