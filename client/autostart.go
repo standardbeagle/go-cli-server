@@ -377,20 +377,6 @@ func acquireStartupLock(lockPath string) (*os.File, error) {
 	return f, nil
 }
 
-// releaseStartupLock releases the startup lock.
-func releaseStartupLock(f *os.File, lockPath string) {
-	if f != nil {
-		own, statErr := f.Stat()
-		if statErr == nil {
-			if info, err := os.Stat(lockPath); err == nil && os.SameFile(info, own) {
-				_ = os.Remove(lockPath)
-			}
-		}
-		_ = unlockStartupFile(f)
-		f.Close()
-	}
-}
-
 // waitForHub waits for the hub to be ready to accept connections.
 func (c *AutoStartConn) waitForHub(parent context.Context) error {
 	startTimeout := c.config.StartTimeout
