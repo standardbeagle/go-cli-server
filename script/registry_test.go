@@ -2,6 +2,7 @@ package script
 
 import (
 	"fmt"
+	"path/filepath"
 	"sync"
 	"testing"
 )
@@ -29,16 +30,17 @@ func TestState_String(t *testing.T) {
 func TestRegistry_Register(t *testing.T) {
 	reg := NewRegistry()
 	cfg := &Config{Run: "npm start"}
+	projectPath := filepath.Join(t.TempDir(), "myapp")
 
-	entry, err := reg.Register("dev", "/home/user/myapp", cfg)
+	entry, err := reg.Register("dev", projectPath, cfg)
 	if err != nil {
 		t.Fatalf("Register() error = %v", err)
 	}
 	if entry.Name != "dev" {
 		t.Errorf("Name = %q, want %q", entry.Name, "dev")
 	}
-	if entry.ProjectPath != "/home/user/myapp" {
-		t.Errorf("ProjectPath = %q, want %q", entry.ProjectPath, "/home/user/myapp")
+	if entry.ProjectPath != projectPath {
+		t.Errorf("ProjectPath = %q, want %q", entry.ProjectPath, projectPath)
 	}
 	if entry.State() != StateIdle {
 		t.Errorf("State() = %v, want %v", entry.State(), StateIdle)
@@ -46,7 +48,7 @@ func TestRegistry_Register(t *testing.T) {
 	if entry.Config != cfg {
 		t.Errorf("Config = %p, want %p", entry.Config, cfg)
 	}
-	wantID := MakeProcessID("/home/user/myapp", "dev")
+	wantID := MakeProcessID(projectPath, "dev")
 	if entry.ProcessID != wantID {
 		t.Errorf("ProcessID = %q, want %q", entry.ProcessID, wantID)
 	}

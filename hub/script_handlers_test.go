@@ -16,7 +16,7 @@ func startTestHub(t *testing.T, reg *script.Registry) *Hub {
 	t.Helper()
 	cfg := DefaultConfig()
 	cfg.EnableScriptCommands = true // built-in SCRIPT handlers are opt-in
-	cfg.SocketPath = filepath.Join(t.TempDir(), "test.sock")
+	cfg.SocketPath = filepath.Join(shortSocketDir(t), "test.sock")
 	h := New(cfg)
 	if reg != nil {
 		h.pm.SetScriptRegistry(reg)
@@ -47,7 +47,7 @@ func connectHub(t *testing.T, sockPath string) (*protocol.Writer, *protocol.Pars
 func TestScriptHandlerRegistration(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.EnableScriptCommands = true // built-in SCRIPT handlers are opt-in
-	cfg.SocketPath = filepath.Join(t.TempDir(), "test.sock")
+	cfg.SocketPath = filepath.Join(shortSocketDir(t), "test.sock")
 	h := New(cfg)
 
 	if !h.commands.HasVerb("SCRIPT") {
@@ -58,7 +58,7 @@ func TestScriptHandlerRegistration(t *testing.T) {
 // TestScriptHandlerNotRegisteredWithoutPM verifies SCRIPT is absent without PM.
 func TestScriptHandlerNotRegisteredWithoutPM(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.SocketPath = filepath.Join(t.TempDir(), "test.sock")
+	cfg.SocketPath = filepath.Join(shortSocketDir(t), "test.sock")
 	cfg.EnableProcessMgmt = false
 	h := New(cfg)
 
@@ -140,8 +140,10 @@ func TestNormalizePath(t *testing.T) {
 	if got := normalizePath("."); got != "." {
 		t.Errorf("normalizePath('.') = %q, want '.'", got)
 	}
-	if got := normalizePath("/some/path"); got != "/some/path" {
-		t.Errorf("normalizePath('/some/path') = %q, want '/some/path'", got)
+	// "/some/path" has no drive on Windows, so it is not absolute there.
+	abs := filepath.Join(t.TempDir(), "some", "path")
+	if got := normalizePath(abs); got != abs {
+		t.Errorf("normalizePath(%q) = %q, want it unchanged", abs, got)
 	}
 }
 
@@ -245,7 +247,7 @@ func TestHandleScriptListMissingDirectory(t *testing.T) {
 // TestHandleScriptListSuccess verifies SCRIPT LIST returns scripts.
 func TestHandleScriptListSuccess(t *testing.T) {
 	reg := script.NewRegistry()
-	projectPath := "/test/project"
+	projectPath := filepath.Join(t.TempDir(), "project")
 	entry, _ := reg.Register("dev", projectPath, &script.Config{Run: "npm run dev"})
 	entry.SetResolvedCommand("sh", []string{"-c", "npm run dev"})
 	entry.SetState(script.StateRunning)
@@ -312,7 +314,7 @@ func TestHandleScriptGetNotFound(t *testing.T) {
 // TestHandleScriptGetSuccess verifies SCRIPT GET returns full details.
 func TestHandleScriptGetSuccess(t *testing.T) {
 	reg := script.NewRegistry()
-	projectPath := "/test/project"
+	projectPath := filepath.Join(t.TempDir(), "project")
 	entry, _ := reg.Register("dev", projectPath, &script.Config{Run: "npm run dev"})
 	entry.SetResolvedCommand("sh", []string{"-c", "npm run dev"})
 	entry.SetState(script.StateRunning)
@@ -366,7 +368,7 @@ func TestHandleScriptGetSuccess(t *testing.T) {
 // TestHandleScriptOutputSuccess verifies SCRIPT OUTPUT with tail.
 func TestHandleScriptOutputSuccess(t *testing.T) {
 	reg := script.NewRegistry()
-	projectPath := "/test/project"
+	projectPath := filepath.Join(t.TempDir(), "project")
 	entry, _ := reg.Register("dev", projectPath, &script.Config{Run: "npm run dev"})
 	for i := 0; i < 10; i++ {
 		entry.AppendOutput("line")
@@ -408,7 +410,7 @@ func TestHandleScriptOutputSuccess(t *testing.T) {
 // TestHandleScriptStopAlreadyStopped verifies STOP on non-running script.
 func TestHandleScriptStopAlreadyStopped(t *testing.T) {
 	reg := script.NewRegistry()
-	projectPath := "/test/project"
+	projectPath := filepath.Join(t.TempDir(), "project")
 	entry, _ := reg.Register("dev", projectPath, &script.Config{Run: "npm run dev"})
 	entry.SetState(script.StateStopped)
 
@@ -492,7 +494,7 @@ func TestHandleScriptRestartNotFound(t *testing.T) {
 // TestHandleScriptRestartNoProcess verifies RESTART when no running process.
 func TestHandleScriptRestartNoProcess(t *testing.T) {
 	reg := script.NewRegistry()
-	projectPath := "/test/project"
+	projectPath := filepath.Join(t.TempDir(), "project")
 	entry, _ := reg.Register("dev", projectPath, &script.Config{Run: "npm run dev"})
 	entry.SetState(script.StateIdle)
 
