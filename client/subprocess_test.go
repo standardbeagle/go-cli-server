@@ -21,7 +21,7 @@ type errWriter struct{}
 func (errWriter) Write([]byte) (int, error) { return 0, errTestWrite }
 
 func TestSubprocessServer_StartStop(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "test.sock")
 
 	server := NewSubprocessServer(SubprocessServerConfig{
@@ -98,7 +98,7 @@ func TestSubprocessServer_StartDoesNotRemoveNonSocketPath(t *testing.T) {
 // TestSubprocessServer_Restart verifies a server can be restarted after Stop
 // (the shutdown channel must be reinstated, not left closed).
 func TestSubprocessServer_Restart(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "restart.sock")
 
 	server := NewSubprocessServer(SubprocessServerConfig{
@@ -129,7 +129,7 @@ func TestSubprocessServer_Restart(t *testing.T) {
 // surface epoch-swap races (double-close panic, listener mis-close, wg reuse)
 // under the race detector.
 func TestSubprocessServer_ConcurrentStartStop(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "concurrent.sock")
 
 	server := NewSubprocessServer(SubprocessServerConfig{
@@ -157,7 +157,7 @@ func TestSubprocessServer_ConcurrentStartStop(t *testing.T) {
 }
 
 func TestSubprocessServer_HandleCommand(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "test.sock")
 
 	server := NewSubprocessServer(SubprocessServerConfig{
@@ -232,7 +232,7 @@ func TestSubprocessServer_HandleCommand(t *testing.T) {
 }
 
 func TestSubprocessServer_UnknownCommand(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "test.sock")
 
 	server := NewSubprocessServer(SubprocessServerConfig{
@@ -318,7 +318,7 @@ func TestSubprocessServer_TCPTransport(t *testing.T) {
 }
 
 func TestSubprocessServer_Callbacks(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketDir(t)
 	sockPath := filepath.Join(tmpDir, "test.sock")
 
 	connected := make(chan struct{})

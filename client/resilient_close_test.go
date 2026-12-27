@@ -28,7 +28,7 @@ func waitFor(t *testing.T, timeout time.Duration, cond func() bool) bool {
 func TestResilientConn_CloseAbandonsReconnectBackoff(t *testing.T) {
 	// A socket path nothing listens on, and a hub binary that cannot be spawned:
 	// every reconnect attempt fails fast, so the loop spends its life in backoff.
-	sock := filepath.Join(t.TempDir(), "absent.sock")
+	sock := filepath.Join(shortSocketDir(t), "absent.sock")
 	rc := NewResilientConn(ResilientConfig{
 		AutoStartConfig:     AutoStartConfig{SocketPath: sock, HubPath: filepath.Join(t.TempDir(), "no-such-binary")},
 		ReconnectBackoffMin: 30 * time.Second,
@@ -78,7 +78,7 @@ func TestResilientConn_CloseAbandonsReconnectBackoff(t *testing.T) {
 
 // Close is idempotent, and closing the signal channel twice would panic.
 func TestResilientConn_CloseTwice(t *testing.T) {
-	rc := NewResilientConn(ResilientConfig{AutoStartConfig: AutoStartConfig{SocketPath: filepath.Join(t.TempDir(), "absent.sock")}})
+	rc := NewResilientConn(ResilientConfig{AutoStartConfig: AutoStartConfig{SocketPath: filepath.Join(shortSocketDir(t), "absent.sock")}})
 	if err := rc.Close(); err != nil {
 		t.Fatalf("first Close() error = %v", err)
 	}
@@ -98,7 +98,7 @@ func TestResilientConn_ZeroValueCloseDoesNotPanic(t *testing.T) {
 
 // A reconnect triggered after Close must not start a loop at all.
 func TestResilientConn_NoReconnectAfterClose(t *testing.T) {
-	rc := NewResilientConn(ResilientConfig{AutoStartConfig: AutoStartConfig{SocketPath: filepath.Join(t.TempDir(), "absent.sock")}})
+	rc := NewResilientConn(ResilientConfig{AutoStartConfig: AutoStartConfig{SocketPath: filepath.Join(shortSocketDir(t), "absent.sock")}})
 	if err := rc.Close(); err != nil {
 		t.Fatalf("Close() error = %v", err)
 	}
@@ -114,7 +114,7 @@ func TestResilientConn_NoReconnectAfterClose(t *testing.T) {
 // to run on context.Background() — so Close left the goroutine pinned there for
 // seconds, which is exactly what tripped goleak in the consumer's suite.
 func TestResilientConn_CloseAbandonsHubStartupWait(t *testing.T) {
-	dir := t.TempDir()
+	dir := shortSocketDir(t)
 	sock := filepath.Join(dir, "absent.sock")
 
 	// A hub binary that starts, never binds the socket, and outlives the wait.

@@ -25,9 +25,8 @@ jobs:
       - run: go vet ./...
       - run: go test -race -p 1 -count=1 ./...
 
-  # Processes are killed, tracked and identified differently on each system, so
-  # that package has to run there. client, hub and script are left out: their
-  # tests assume Unix paths.
+  # Processes, sockets, file locks and paths differ on each system, so the whole
+  # suite runs there too.
   other-systems:
     name: ${{ matrix.os }}
     strategy:
@@ -42,7 +41,7 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go vet ./...
-      - run: go test -race -p 1 -count=1 ./process ./protocol ./scheduler ./socket ./cmd/...
+      - run: go test -race -p 1 -count=1 ./...
 
   models:
     runs-on: ubuntu-latest

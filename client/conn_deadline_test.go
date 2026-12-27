@@ -12,7 +12,7 @@ import (
 // hangListener accepts connections and never responds, simulating a hung hub.
 func hangListener(t *testing.T) (string, func()) {
 	t.Helper()
-	sockPath := filepath.Join(t.TempDir(), "hang.sock")
+	sockPath := filepath.Join(shortSocketDir(t), "hang.sock")
 	l, err := hubsocket.Listen("unix", sockPath)
 	if err != nil {
 		t.Fatalf("listen: %v", err)

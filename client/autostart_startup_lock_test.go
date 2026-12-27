@@ -10,7 +10,7 @@ import (
 // A client that finds the startup lock held must wait for the hub the lock's
 // holder is starting: it neither fails on the lock nor starts a hub itself.
 func TestConnectWaitsOnHeldStartupLock(t *testing.T) {
-	dir := t.TempDir()
+	dir := shortSocketDir(t)
 	socketPath := filepath.Join(dir, "hub.sock")
 	lockPath := socketPath + ".startup.lock"
 	lock, err := acquireStartupLock(lockPath)

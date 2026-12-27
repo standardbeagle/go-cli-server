@@ -353,7 +353,7 @@ func acquireStartupLock(lockPath string) (*os.File, error) {
 	if err := os.MkdirAll(filepath.Dir(lockPath), 0o700); err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0600)
+	f, err := openStartupFile(lockPath)
 	if err != nil {
 		return nil, err
 	}
@@ -375,20 +375,6 @@ func acquireStartupLock(lockPath string) (*os.File, error) {
 	}
 	fmt.Fprintf(f, "%d\n", os.Getpid())
 	return f, nil
-}
-
-// releaseStartupLock releases the startup lock.
-func releaseStartupLock(f *os.File, lockPath string) {
-	if f != nil {
-		own, statErr := f.Stat()
-		if statErr == nil {
-			if info, err := os.Stat(lockPath); err == nil && os.SameFile(info, own) {
-				_ = os.Remove(lockPath)
-			}
-		}
-		_ = unlockStartupFile(f)
-		f.Close()
-	}
 }
 
 // waitForHub waits for the hub to be ready to accept connections.

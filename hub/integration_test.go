@@ -20,7 +20,7 @@ import (
 // 4. Sending commands through the hub to the subprocess
 // 5. Receiving responses
 func TestIntegration_SubprocessRegistration(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := hub.ShortSocketDir(t)
 	hubSocket := filepath.Join(tmpDir, "hub.sock")
 	subprocessSocket := filepath.Join(tmpDir, "subprocess.sock")
 
@@ -140,7 +140,7 @@ func TestIntegration_SubprocessRegistration(t *testing.T) {
 // TestIntegration_SubprocessRouting tests that a command actually routes through
 // the hub to a registered subprocess and the response comes back to the client.
 func TestIntegration_SubprocessRouting(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := hub.ShortSocketDir(t)
 	hubSocket := filepath.Join(tmpDir, "hub.sock")
 	subprocessSocket := filepath.Join(tmpDir, "subprocess.sock")
 
@@ -229,7 +229,7 @@ func TestIntegration_SubprocessRouting(t *testing.T) {
 
 // TestIntegration_SubprocessHealthCheck tests that health checks work correctly.
 func TestIntegration_SubprocessHealthCheck(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := hub.ShortSocketDir(t)
 	hubSocket := filepath.Join(tmpDir, "hub.sock")
 	subprocessSocket := filepath.Join(tmpDir, "subprocess.sock")
 
@@ -323,7 +323,7 @@ func TestIntegration_SubprocessHealthCheck(t *testing.T) {
 
 // TestIntegration_MultipleSubprocesses tests registering and managing multiple subprocesses.
 func TestIntegration_MultipleSubprocesses(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := hub.ShortSocketDir(t)
 	hubSocket := filepath.Join(tmpDir, "hub.sock")
 
 	h := hub.New(hub.Config{

@@ -67,7 +67,7 @@ func TestIsGoTestBinary(t *testing.T) {
 }
 
 func TestDefaultHubArgsUseHubFlags(t *testing.T) {
-	socketPath := filepath.Join(t.TempDir(), "hub.sock")
+	socketPath := filepath.Join(shortSocketDir(t), "hub.sock")
 	got := defaultHubArgs(socketPath)
 	want := []string{"--socket", socketPath}
 	if !reflect.DeepEqual(got, want) {
