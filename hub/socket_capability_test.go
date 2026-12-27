@@ -54,3 +54,6 @@ func shortSocketDir(t testing.TB) string {
 	})
 	return dir
 }
+
+// ShortSocketDir is shortSocketDir for the tests in package hub_test.
+var ShortSocketDir = shortSocketDir
