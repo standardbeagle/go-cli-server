@@ -69,11 +69,10 @@ func TestStart_GrandchildSpawnedBeforeJobAssignIsInJob(t *testing.T) {
 	}
 	pid := proc.cmd.Process.Pid
 
-	val, ok := jobRegistry.Load(pid)
-	if !ok {
-		t.Fatalf("no job object registered for pid %d", pid)
+	job := proc.job.handle
+	if job == 0 {
+		t.Fatalf("pid %d has no job object", pid)
 	}
-	job := val.(windows.Handle)
 
 	var grandchild uint32
 	deadline := time.Now().Add(15 * time.Second)

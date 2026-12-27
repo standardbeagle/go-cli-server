@@ -81,6 +81,9 @@ type ManagedProcess struct {
 	// when the pid was certainly its own. Nil until then, empty if unreadable.
 	identity atomic.Pointer[string]
 
+	// job owns the process tree on Windows; it is empty elsewhere.
+	job jobObject
+
 	// stopAsked is set by whoever asks the process to stop first, a stop or its
 	// time limit, so that it gets one signal.
 	stopAsked atomic.Bool

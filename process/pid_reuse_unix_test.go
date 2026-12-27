@@ -122,6 +122,30 @@ while [ ! -e "$1" ]; do sleep 0.05; done`, tc.trap, filepath.Join(t.TempDir(), "
 	}
 }
 
+// A program that starts one with privileges, such as ping, gets another owner. It
+// is still the same process, and a stop still ends it.
+func TestStop_EndsAProgramThatChangedItsOwner(t *testing.T) {
+	pm := NewProcessManager(ManagerConfig{GracefulTimeout: 20 * time.Second})
+	var changed atomic.Bool
+	pm.identity = func(pid int) string {
+		identity := processIdentity(pid)
+		if identity != "" && changed.Load() {
+			identity += "1"
+		}
+		return identity
+	}
+	proc := startShell(t, pm, `trap 'echo asked; exit 0' TERM; echo ready; while :; do sleep 0.05; done`)
+	waitUntil(t, "the program", func() bool { return printed(proc, "ready") == 1 })
+	changed.Store(true)
+
+	if err := pm.StopProcess(context.Background(), proc); err != nil {
+		t.Fatal(err)
+	}
+	if printed(proc, "asked") != 1 {
+		t.Error("the program was not asked to stop")
+	}
+}
+
 // The tracker's scan of a pid that another process has by now would record that
 // process's children as the program's, and the clean-up kills those.
 func TestScan_SkipsAnotherProcessThatGotThePID(t *testing.T) {
