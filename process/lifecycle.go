@@ -423,18 +423,21 @@ func (pm *ProcessManager) snapshotDescendants(proc *ManagedProcess) {
 
 // StopProcess terminates the given process.
 func (pm *ProcessManager) StopProcess(ctx context.Context, proc *ManagedProcess) error {
-	if !proc.CompareAndSwapState(StateRunning, StateStopping) {
+	for !proc.CompareAndSwapState(StateRunning, StateStopping) {
 		if pm.stopRetryHook != nil {
 			pm.stopRetryHook()
 		}
-		switch proc.State() {
+		state := proc.State()
+		switch state {
+		case StateRunning:
+			continue
 		case StateStopped, StateFailed:
 			return nil
 		case StateStopping:
 			return pm.waitForStop(ctx, proc)
 		}
 		return fmt.Errorf("%w: cannot stop process %s (state: %s)",
-			ErrInvalidState, proc.ID, proc.State())
+			ErrInvalidState, proc.ID, state)
 	}
 
 	// Snapshot descendants while the tree is still intact (before any kill).
