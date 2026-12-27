@@ -4,6 +4,7 @@ package client
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
@@ -47,13 +48,16 @@ func TestStartupLockSurvivesConcurrentRemoval(t *testing.T) {
 
 // Only a refusal that passes is waited out: one that lasts is reported.
 func TestStartupLockReportsALastingRefusal(t *testing.T) {
-	lockPath := t.TempDir() // a directory cannot be opened as the lock file
+	lockPath := filepath.Join(t.TempDir(), "hub.sock.startup.lock")
+	if err := os.WriteFile(lockPath, nil, 0o400); err != nil { // read-only: "access denied"
+		t.Fatal(err)
+	}
 	f, err := acquireStartupLock(lockPath)
 	if err == nil {
 		releaseStartupLock(f, lockPath)
-		t.Fatal("acquireStartupLock() succeeded on a directory")
+		t.Fatal("acquireStartupLock() succeeded on a read-only file")
 	}
-	if errors.Is(err, errStartupLockHeld) {
-		t.Fatalf("acquireStartupLock() error = %v, want the refusal itself", err)
+	if !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("acquireStartupLock() error = %v, want access denied", err)
 	}
 }
