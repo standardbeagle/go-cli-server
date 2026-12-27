@@ -6,9 +6,8 @@
 // not among them. Without it (unprotected/) the list was made after that signal, and the stop ended the
 // clean-up command it had caused. The kill after the grace period lists again: nothing may survive it.
 //
-// Not in the model: a time limit that passes during the grace period (Start's cmd.Cancel) does not ask
-// again (stopAsked), and when a time limit alone ends the program, os/exec kills only the program after
-// the grace period, so a clean-up command outside the group that started since the signal is left.
+// A time limit alone follows the same steps as an explicit stop. A time limit during an
+// explicit stop does not ask again (stopAsked).
 //
 // The clean-up command stands for one outside the group; the group's signal never reaches it, because it
 // starts in answer to that signal.
@@ -16,7 +15,7 @@
 // The check warns that no reachable state enables listWith and askListed. That is the protection; both
 // are reachable in the unprotected variant.
 //
-// Tests: process/graceful_stop_unix_test.go.
+// Tests: process/graceful_stop_unix_test.go and process/timeout_stop_unix_test.go.
 model "graceful-stop"
 fixture "program-running"
 
