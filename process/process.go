@@ -77,6 +77,10 @@ type ManagedProcess struct {
 	// pid holds the OS process ID (-1 if not started).
 	pid atomic.Int32
 
+	// identity is what processIdentity said of the process right after its spawn,
+	// when the pid was certainly its own. Nil until then, empty if unreadable.
+	identity atomic.Pointer[string]
+
 	// stopAsked is set by whoever asks the process to stop first, a stop or its
 	// time limit, so that it gets one signal.
 	stopAsked atomic.Bool
@@ -216,6 +220,14 @@ func (p *ManagedProcess) CompareAndSwapState(expected, new ProcessState) bool {
 // PID returns the OS process ID, or -1 if not started.
 func (p *ManagedProcess) PID() int {
 	return int(p.pid.Load())
+}
+
+// spawnIdentity returns the identity captured at the spawn, or "" without one.
+func (p *ManagedProcess) spawnIdentity() string {
+	if identity := p.identity.Load(); identity != nil {
+		return *identity
+	}
+	return ""
 }
 
 // ExitCode returns the exit code, or -1 if not finished.

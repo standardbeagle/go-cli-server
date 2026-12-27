@@ -135,6 +135,10 @@ func (pm *ProcessManager) Start(ctx context.Context, proc *ManagedProcess) error
 		return fmt.Errorf("failed to start process %s: %w", proc.ID, err)
 	}
 
+	// Before anything can Wait: until the process is reaped, its pid is its own.
+	identity := pm.identity(proc.cmd.Process.Pid)
+	proc.identity.Store(&identity)
+
 	if pm.postSpawnHook != nil {
 		pm.postSpawnHook()
 	}
@@ -192,12 +196,8 @@ func (pm *ProcessManager) waitForProcess(proc *ManagedProcess) {
 	// CREATE_NEW_PROCESS_GROUP makes the child the group leader. We need
 	// this after Wait because Getpgid fails on a dead process.
 	pgid := 0
-	rootIdentity := ""
 	if proc.cmd != nil && proc.cmd.Process != nil {
 		pgid = proc.cmd.Process.Pid
-		// UPSTREAM: capture before Wait; afterward this numeric PID can name an
-		// unrelated process and must not be treated as ownership evidence.
-		rootIdentity = processIdentity(pgid)
 	}
 
 	err := proc.cmd.Wait()
@@ -237,7 +237,7 @@ func (pm *ProcessManager) waitForProcess(proc *ManagedProcess) {
 	// process managed its own lifetime; its group is already empty.
 	if err != nil {
 		if pgid > 0 {
-			cleanupReapedProcessGroup(pgid, rootIdentity)
+			cleanupReapedProcessGroup(pgid, proc.spawnIdentity())
 		}
 		killStoredDescendants(descendants, descendantIDs)
 	}

@@ -142,6 +142,9 @@ type ProcessManager struct {
 	// groupAskedHook runs in a graceful stop on Unix, when the process group has
 	// got the signal and its descendants outside the group have not.
 	groupAskedHook func()
+	// identity is processIdentity. A test cannot make the system give a pid out
+	// again, so it replaces this to stand for that.
+	identity func(pid int) string
 	// released and after are hasReleasedResources and time.After. A test has no
 	// process that survives a kill, so it replaces them to stand for one.
 	released func(pid int) bool
@@ -157,6 +160,7 @@ func NewProcessManager(config ManagerConfig) *ProcessManager {
 		config:       config,
 		pidTracker:   config.PIDTracker,
 		shutdownChan: make(chan struct{}),
+		identity:     processIdentity,
 		released:     hasReleasedResources,
 		after:        time.After,
 	}
