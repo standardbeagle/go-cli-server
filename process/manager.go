@@ -513,14 +513,12 @@ func waitForProcessManagerGroup(ctx context.Context, wg *sync.WaitGroup) error {
 }
 
 // StopByProjectPath stops all processes of a project path and returns the IDs of
-// those that are gone. One that survives its kill stays registered, and one that
-// is still being started is left alone.
+// those that are gone. One that survives its kill stays registered.
 func (pm *ProcessManager) StopByProjectPath(ctx context.Context, projectPath string) ([]string, error) {
 	return pm.stopMatching(ctx, func(proc *ManagedProcess) bool { return proc.ProjectPath == projectPath })
 }
 
 // StopAll stops all processes and removes those that are gone from the registry.
-// One that is still being started is left alone.
 func (pm *ProcessManager) StopAll(ctx context.Context) error {
 	_, err := pm.stopMatching(ctx, func(*ManagedProcess) bool { return true })
 	return err
@@ -540,7 +538,7 @@ func (pm *ProcessManager) stopMatching(ctx context.Context, match func(*ManagedP
 	var stopWg sync.WaitGroup
 	errs := make([]error, len(toStop))
 	for i, proc := range toStop {
-		if state := proc.State(); state == StateRunning || state == StateStopping {
+		if state := proc.State(); state == StateStarting || state == StateRunning || state == StateStopping {
 			stopWg.Add(1)
 			go func() {
 				defer stopWg.Done()
