@@ -164,9 +164,9 @@ func TestStopAll_KeepsAReplacement(t *testing.T) {
 	}
 }
 
-// A process that is being started has no pid yet. It was reported as stopped
-// and removed, and then it ran.
-func TestStopByProjectPath_LeavesAStartUnderWay(t *testing.T) {
+// A process that is being started has no pid yet, so there was nothing to stop:
+// it was left alone, and it ran once the stop was over.
+func TestStopByProjectPath_WithdrawsAStartUnderWay(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	pm := NewProcessManager(ManagerConfig{})
@@ -174,21 +174,23 @@ func TestStopByProjectPath_LeavesAStartUnderWay(t *testing.T) {
 	registered, spawn := make(chan struct{}), make(chan struct{})
 	pm.startGuardHook = func() { close(registered); <-spawn }
 	cfg := sleeper("dev", t.TempDir())
+	proc := NewManagedProcess(cfg)
 	started := make(chan error, 1)
-	go func() {
-		_, err := pm.StartCommand(ctx, cfg)
-		started <- err
-	}()
+	go func() { started <- pm.Start(ctx, proc) }()
 	receive(t, ctx, registered)
 	ids, err := pm.StopByProjectPath(ctx, cfg.ProjectPath)
-	if err != nil || slices.Contains(ids, cfg.ID) {
-		t.Errorf("%v stopped, %v; the process has not started yet", ids, err)
+	if err != nil || !slices.Contains(ids, cfg.ID) {
+		t.Errorf("%v stopped, %v; want %s", ids, err, cfg.ID)
 	}
 	close(spawn)
-	if err := receive(t, ctx, started); err != nil {
-		t.Fatal(err)
+	if err := receive(t, ctx, started); !errors.Is(err, ErrInvalidState) {
+		t.Errorf("the start: %v; want ErrInvalidState, it was stopped first", err)
 	}
-	if _, err := pm.GetByPath(cfg.ID, cfg.ProjectPath); err != nil {
-		t.Errorf("the process runs, and the registry does not know it: %v", err)
+	if pid := proc.PID(); pid > 0 {
+		t.Errorf("it runs as pid %d after the stop", pid)
 	}
+	if state := proc.State(); state != StateStopped || pm.TotalFailed() != 0 {
+		t.Errorf("it is %s with %d failures; want stopped with none", state, pm.TotalFailed())
+	}
+	receive(t, ctx, proc.Done())
 }
