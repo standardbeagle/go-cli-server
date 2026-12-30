@@ -3,6 +3,7 @@
 package socket
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -80,5 +81,35 @@ func TestStart_WaitsForAStoppingDaemon(t *testing.T) {
 				t.Fatal("the start still waits")
 			}
 		})
+	}
+}
+
+// A daemon that does not end by itself is hung, and the start replaces it.
+func TestStart_KillsAHungDaemon(t *testing.T) {
+	defer func(d time.Duration) { stopWait = d }(stopWait)
+	stopWait = 50 * time.Millisecond
+	for name, start := range starts(t) {
+		t.Run(name, func(t *testing.T) {
+			path, matcher, _, ended := stoppingDaemon(t)
+			start(path, matcher)
+			select {
+			case <-ended:
+			case <-time.After(10 * time.Second):
+				t.Fatal("the hung daemon still runs")
+			}
+		})
+	}
+}
+
+func TestCleanup_CancelledSparesTheDaemon(t *testing.T) {
+	path, matcher, finish, ended := stoppingDaemon(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if n := CleanupZombieDaemonsContext(ctx, path, matcher); n != 0 {
+		t.Errorf("a cancelled clean-up killed %d", n)
+	}
+	finish()
+	if err := <-ended; err != nil {
+		t.Errorf("the daemon ended by %v, not by itself", err)
 	}
 }
