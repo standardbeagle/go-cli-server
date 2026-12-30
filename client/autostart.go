@@ -122,11 +122,12 @@ func (c *AutoStartConn) ConnectContext(ctx context.Context) error {
 	}
 
 	// Wait for hub to be ready
+	bootEnds := time.Now().Add(c.startTimeout())
 	err = c.waitForHub(ctx)
 	if ctx.Err() != nil && lockFile != nil && c.startedHub {
 		// Only the wait was given up: the hub still boots, and without the lock
 		// the next client would take it for a zombie.
-		exited, limit := c.hubExited, time.Until(c.waitStart.Add(c.startTimeout()))
+		exited, limit := c.hubExited, time.Until(bootEnds)
 		go func() {
 			c.waitForBoot(exited, limit)
 			releaseStartupLock(lockFile, lockPath)
