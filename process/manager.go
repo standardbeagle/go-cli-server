@@ -230,45 +230,29 @@ func (pm *ProcessManager) GetByPath(id, projectPath string) (*ManagedProcess, er
 	return val.(*ManagedProcess), nil
 }
 
-// Remove deletes a process from the registry by ID.
+// Remove deletes the process with this ID from the registry, by the rule of
+// RemoveByPath. An ID that several projects use removes nothing.
 func (pm *ProcessManager) Remove(id string) bool {
-	var keyToDelete string
-	count := 0
-	pm.processes.Range(func(key, value any) bool {
-		proc := value.(*ManagedProcess)
-		if proc.ID == id {
-			keyToDelete = key.(string)
-			count++
-		}
-		return count < 2
-	})
-	if count > 1 {
-		return false
-	}
-	if keyToDelete != "" {
-		if _, loaded := pm.processes.LoadAndDelete(keyToDelete); loaded {
-			pm.activeCount.Add(-1)
-			return true
-		}
-	}
-	return false
+	proc, err := pm.Get(id)
+	return err == nil && pm.isGone(proc) && pm.remove(proc)
 }
 
-// RemoveByPath deletes a process from the registry by ID and path.
+// RemoveByPath deletes an ended process from the registry and reports whether it
+// did. One that still runs stays: the caller may have looked before another one
+// started a replacement under the same key, and a running process outside the
+// registry can no longer be found or stopped.
 func (pm *ProcessManager) RemoveByPath(id, projectPath string) bool {
-	key := processKey(id, projectPath)
-	if _, loaded := pm.processes.LoadAndDelete(key); loaded {
-		pm.activeCount.Add(-1)
-		return true
-	}
-	return false
+	proc, err := pm.GetByPath(id, projectPath)
+	return err == nil && pm.isGone(proc) && pm.remove(proc)
 }
 
 // remove drops proc itself, never another process that has its key by now.
-func (pm *ProcessManager) remove(proc *ManagedProcess) {
-	if pm.processes.CompareAndDelete(processKey(proc.ID, proc.ProjectPath), proc) {
-		pm.activeCount.Add(-1)
+func (pm *ProcessManager) remove(proc *ManagedProcess) bool {
+	if !pm.processes.CompareAndDelete(processKey(proc.ID, proc.ProjectPath), proc) {
+		return false
 	}
+	pm.activeCount.Add(-1)
+	return true
 }
 
 // List returns all managed processes.
