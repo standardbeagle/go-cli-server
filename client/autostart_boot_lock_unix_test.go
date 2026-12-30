@@ -4,6 +4,7 @@ package client
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -120,4 +121,60 @@ func TestAutoStartBootLock(t *testing.T) {
 		t.Fatalf("startup lock still held: %v", err)
 	}
 	releaseStartupLock(lock, path+".startup.lock")
+}
+
+// A client that is told to stop while its hub boots gives up the wait, not the
+// hub. It released the startup lock too, and the next client killed the booting
+// hub as a zombie and started another.
+func TestAutoStartBootLock_HeldAfterACancelledWait(t *testing.T) {
+	path := filepath.Join(shortSocketDir(t), "hub")
+	booting := AutoStartConfig{
+		SocketPath:    path,
+		HubPath:       "/bin/sleep",
+		HubArgs:       []string{"35"}, // outlives StartTimeout
+		StartTimeout:  30 * time.Second,
+		RetryInterval: 5 * time.Millisecond,
+	}
+	c := NewAutoStartConn(booting)
+	defer c.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	waiting := make(chan struct{}, 1)
+	done := make(chan error, 1)
+	parent, giveUp := context.WithCancel(ctx)
+	go func() { done <- c.ConnectContext(bootWaitContext{parent, waiting}) }()
+	select {
+	case <-waiting:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	giveUp()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("the cancelled wait: %v; want context.Canceled", err)
+	}
+
+	lockPath := path + ".startup.lock"
+	if lock, err := acquireStartupLock(lockPath); !errors.Is(err, errStartupLockHeld) {
+		releaseStartupLock(lock, lockPath)
+		t.Errorf("the startup lock while the hub boots: %v; want it held", err)
+	}
+
+	// The hub answers: nobody can take it for a zombie any more.
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	for {
+		lock, err := acquireStartupLock(lockPath)
+		if err == nil {
+			releaseStartupLock(lock, lockPath)
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("the startup lock once the hub answers: %v; want it free", err)
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
 }
