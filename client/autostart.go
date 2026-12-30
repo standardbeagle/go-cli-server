@@ -115,7 +115,7 @@ func (c *AutoStartConn) ConnectContext(ctx context.Context) error {
 	// Start the hub
 	c.waitStart = time.Now()
 	lockPath := c.config.SocketPath + ".startup.lock"
-	lockFile, err := c.startHub(lockPath)
+	lockFile, err := c.startHub(ctx, lockPath)
 	if err != nil {
 		releaseStartupLock(lockFile, lockPath)
 		return fmt.Errorf("failed to start hub: %w", err)
@@ -173,7 +173,7 @@ func (c *AutoStartConn) retryInterval() time.Duration {
 // startHub returns the startup lock even on error. The caller holds it
 // until the hub answers or its boot is over (ConnectContext), so another client
 // cannot clean up the booting daemon.
-func (c *AutoStartConn) startHub(lockPath string) (*os.File, error) {
+func (c *AutoStartConn) startHub(ctx context.Context, lockPath string) (*os.File, error) {
 	// Acquire startup lock to prevent race conditions when multiple clients
 	// try to start the hub simultaneously
 	lockFile, err := acquireStartupLock(lockPath)
@@ -190,8 +190,11 @@ func (c *AutoStartConn) startHub(lockPath string) (*os.File, error) {
 		return lockFile, nil
 	}
 
-	// First, aggressively clean up any zombie hub processes
-	socket.CleanupZombieDaemons(c.config.SocketPath, c.config.ProcessMatcher)
+	// First, clean up a hub that hangs, or let one that is stopping finish
+	socket.CleanupZombieDaemonsContext(ctx, c.config.SocketPath, c.config.ProcessMatcher)
+	if err := ctx.Err(); err != nil {
+		return lockFile, err
+	}
 
 	execPath := c.config.HubPath
 	if execPath == "" {
