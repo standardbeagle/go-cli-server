@@ -116,7 +116,6 @@ func (c *AutoStartConn) ConnectContext(ctx context.Context) error {
 	c.waitStart = time.Now()
 	lockPath := c.config.SocketPath + ".startup.lock"
 	lockFile, err := c.startHub(ctx, lockPath)
-	defer releaseStartupLock(lockFile, lockPath)
 	if err != nil {
 		releaseStartupLock(lockFile, lockPath)
 		return fmt.Errorf("failed to start hub: %w", err)
@@ -172,7 +171,8 @@ func (c *AutoStartConn) retryInterval() time.Duration {
 }
 
 // startHub returns the startup lock even on error. The caller holds it
-// through waitForHub so another client cannot clean up the booting daemon.
+// until the hub answers or its boot is over (ConnectContext), so another client
+// cannot clean up the booting daemon.
 func (c *AutoStartConn) startHub(ctx context.Context, lockPath string) (*os.File, error) {
 	// Acquire startup lock to prevent race conditions when multiple clients
 	// try to start the hub simultaneously
