@@ -240,28 +240,29 @@ func (c *Connection) IsClosed() bool {
 
 // Write methods for sending responses
 
-// WriteOK sends an OK response.
-func (c *Connection) WriteOK(msg string) error {
+// write sends one frame. A terminal frame ends the response to the current
+// command: no STATUS frame follows it.
+func (c *Connection) write(terminal bool, send func() error) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	if c.hub.config.WriteTimeout > 0 {
 		_ = c.conn.SetWriteDeadline(time.Now().Add(c.hub.config.WriteTimeout))
 	}
-	c.terminalWritten = true
-	return c.writer.WriteOK(msg)
+	if terminal {
+		c.terminalWritten = true
+	}
+	return send()
+}
+
+// WriteOK sends an OK response.
+func (c *Connection) WriteOK(msg string) error {
+	return c.write(true, func() error { return c.writer.WriteOK(msg) })
 }
 
 // WriteErr sends an error response.
 func (c *Connection) WriteErr(code protocol.ErrorCode, msg string) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	if c.hub.config.WriteTimeout > 0 {
-		_ = c.conn.SetWriteDeadline(time.Now().Add(c.hub.config.WriteTimeout))
-	}
-	c.terminalWritten = true
-	return c.writer.WriteErr(code, msg)
+	return c.write(true, func() error { return c.writer.WriteErr(code, msg) })
 }
 
 // WriteStructuredErr sends a structured error response.
@@ -297,37 +298,17 @@ func (c *Connection) WriteNotFound(resource, id string) error {
 
 // WriteJSON sends a JSON response.
 func (c *Connection) WriteJSON(data []byte) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	if c.hub.config.WriteTimeout > 0 {
-		_ = c.conn.SetWriteDeadline(time.Now().Add(c.hub.config.WriteTimeout))
-	}
-	c.terminalWritten = true
-	return c.writer.WriteJSON(data)
+	return c.write(true, func() error { return c.writer.WriteJSON(data) })
 }
 
 // WriteData sends a binary data response.
 func (c *Connection) WriteData(data []byte) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	if c.hub.config.WriteTimeout > 0 {
-		_ = c.conn.SetWriteDeadline(time.Now().Add(c.hub.config.WriteTimeout))
-	}
-	c.terminalWritten = true
-	return c.writer.WriteData(data)
+	return c.write(true, func() error { return c.writer.WriteData(data) })
 }
 
 // WriteChunk sends a chunk in a streaming response.
 func (c *Connection) WriteChunk(data []byte) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	if c.hub.config.WriteTimeout > 0 {
-		_ = c.conn.SetWriteDeadline(time.Now().Add(c.hub.config.WriteTimeout))
-	}
-	return c.writer.WriteChunk(data)
+	return c.write(false, func() error { return c.writer.WriteChunk(data) })
 }
 
 // TryWriteStatus sends a progress frame only when the response writer is idle.
@@ -351,26 +332,12 @@ func (c *Connection) TryWriteStatus(data []byte) (sent bool, err error) {
 
 // WriteEnd sends the END marker for chunked responses.
 func (c *Connection) WriteEnd() error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	if c.hub.config.WriteTimeout > 0 {
-		_ = c.conn.SetWriteDeadline(time.Now().Add(c.hub.config.WriteTimeout))
-	}
-	c.terminalWritten = true
-	return c.writer.WriteEnd()
+	return c.write(true, func() error { return c.writer.WriteEnd() })
 }
 
 // WritePong sends a PONG response.
 func (c *Connection) WritePong() error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	if c.hub.config.WriteTimeout > 0 {
-		_ = c.conn.SetWriteDeadline(time.Now().Add(c.hub.config.WriteTimeout))
-	}
-	c.terminalWritten = true
-	return c.writer.WritePong()
+	return c.write(true, func() error { return c.writer.WritePong() })
 }
 
 // Helper functions
