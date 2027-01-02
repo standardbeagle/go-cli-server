@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"sync"
@@ -27,7 +28,22 @@ type Connection struct {
 	// terminalWritten prevents an automatic STATUS tick from being emitted
 	// after the terminal response for the current request.
 	terminalWritten bool
+	// hijacked is set once a handler has taken the connection over (Hijack).
+	hijacked bool
 }
+
+// ErrHijacked is returned by a write, or a second Hijack, on a connection that a
+// handler has taken over.
+var ErrHijacked = errors.New("the connection was taken over by its command's handler")
+
+// hijackedConn is the connection as its handler sees it after Hijack.
+type hijackedConn struct {
+	net.Conn
+	c *Connection
+}
+
+func (h hijackedConn) Read(b []byte) (int, error) { return h.c.parser.Read(b) }
+func (h hijackedConn) Close() error               { return h.c.Close() }
 
 // newConnection creates a new connection handler.
 func newConnection(id int64, conn net.Conn, hub *Hub) *Connection {
@@ -87,7 +103,7 @@ func (c *Connection) Handle(ctx context.Context) {
 		}
 
 		// Dispatch command
-		if err := c.handleCommand(ctx, cmd); err != nil {
+		if err := c.handleCommand(ctx, cmd); err != nil || c.isHijacked() {
 			return
 		}
 	}
@@ -238,6 +254,37 @@ func (c *Connection) IsClosed() bool {
 	return c.closed
 }
 
+// Hijack takes the connection out of the command protocol. The command handler
+// that calls it owns every byte from the end of its command on, in both
+// directions, those the hub had already read included. The hub writes nothing
+// more, STATUS frames included, and leaves no deadline set. Call it before
+// StatusInterval has passed, or a STATUS frame may already have been sent.
+//
+// The handler keeps running for as long as it uses the connection: the hub closes
+// it when the handler returns. It also closes it when the hub stops, which ends a
+// blocked Read, and it counts as a client until then.
+func (c *Connection) Hijack() (net.Conn, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return nil, net.ErrClosed
+	}
+	if c.hijacked {
+		return nil, ErrHijacked
+	}
+	if err := c.conn.SetDeadline(time.Time{}); err != nil {
+		return nil, err
+	}
+	c.hijacked = true
+	return hijackedConn{Conn: c.conn, c: c}, nil
+}
+
+func (c *Connection) isHijacked() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.hijacked
+}
+
 // Write methods for sending responses
 
 // write sends one frame. A terminal frame ends the response to the current
@@ -246,6 +293,9 @@ func (c *Connection) write(terminal bool, send func() error) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
+	if c.hijacked {
+		return ErrHijacked
+	}
 	if c.hub.config.WriteTimeout > 0 {
 		_ = c.conn.SetWriteDeadline(time.Now().Add(c.hub.config.WriteTimeout))
 	}
@@ -320,6 +370,9 @@ func (c *Connection) TryWriteStatus(data []byte) (sent bool, err error) {
 	defer c.mu.Unlock()
 	if c.closed {
 		return false, net.ErrClosed
+	}
+	if c.hijacked {
+		return false, ErrHijacked
 	}
 	if c.terminalWritten {
 		return false, nil
